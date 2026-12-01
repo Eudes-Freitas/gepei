@@ -1,0 +1,20 @@
+{% if rows %}
+  <ol class="sector-ranking-columns">
+    {% for item in rows %}
+      <li class="sector-ranking-column">
+        {% if item.value != None %}
+          <strong>{{ item.value|floatformat:"-1" }}%</strong>
+          <span class="dx-track" aria-hidden="true">
+            <span class="dx-fill" style="--bar-progress:{{ item.value|stringformat:'f' }}%;--bar-color:{{ item.color }}"></span>
+          </span>
+        {% else %}
+          <span class="muted-text">{{ missing }}</span>
+          <span class="sector-ranking-placeholder" aria-hidden="true"></span>
+        {% endif %}
+        <div><strong>{{ item.name }}</strong>{% if item.full_name != item.name %}<small>{{ item.full_name }}</small>{% endif %}</div>
+      </li>
+    {% endfor %}
+  </ol>
+{% else %}
+  <div class="empty-state">Nenhum {% if active_plan.plan_type == "PESP" %}órgão{% else %}setor{% endif %} disponível no recorte.</div>
+{% endif %}

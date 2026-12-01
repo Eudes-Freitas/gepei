@@ -6,11 +6,11 @@
     <div>
       {% if active_plan %}<p class="eyebrow">{{ active_plan.acronym }} · {{ active_plan.start_date|date:"Y" }}–{{ active_plan.end_date|date:"Y" }}</p>{% endif %}
       <h1>Painel executivo</h1>
-      <p>Visão geral da implementação: desempenho, execução e pontos que exigem atenção da gestão. Clique em qualquer indicador para ver o detalhe.</p>
+      <p>Acompanhe o desempenho e a execução do plano. Clique em qualquer indicador para ver o detalhe.</p>
     </div>
   </section>
 
-  <form class="dashboard-filters" method="get" aria-label="Filtros do painel">
+  <form class="dashboard-filters executive-filters" method="get" aria-label="Filtros do painel">
     <label>Plano
       <select name="plan">
         {% for plan in plans %}<option value="{{ plan.id }}" {% if selected_plan == plan.id|stringformat:"s" %}selected{% endif %}>{{ plan.acronym }} · {{ plan.name }}</option>{% endfor %}
@@ -51,120 +51,46 @@
     {% if can_plans %}<a class="dx-kpi" href="{% url 'pei_overview' %}?{{ objective_query }}"><span class="dx-kpi-label">Objetivos estratégicos</span><strong>{{ objective_count }}</strong></a>{% else %}<div class="dx-kpi  dx-locked"><span class="dx-kpi-label">Objetivos estratégicos</span><strong>🔒</strong><small>sem permissão</small></div>{% endif %}
     {% endif %}
     {% if can_exec %}<a class="dx-kpi dx-green" href="{% url 'action_plan_list' %}{% if base_query %}?{{ base_query }}{% endif %}"><span class="dx-kpi-label">{% if active_plan.plan_type == "PESP" %}Alíneas{% else %}Ações estratégicas{% endif %}</span><strong>{{ action_count }}</strong></a>
-    <a class="dx-kpi dx-amber" href="{% url 'action_plan_list' %}?{{ delayed_query }}"><span class="dx-kpi-label">{% if active_plan.plan_type == "PESP" %}Alíneas em atraso{% else %}Ações em atraso{% endif %}</span><strong>{{ delayed_count }}</strong></a>{% else %}<div class="dx-kpi dx-green dx-locked"><span class="dx-kpi-label">{% if active_plan.plan_type == "PESP" %}Alíneas{% else %}Ações estratégicas{% endif %}</span><strong>🔒</strong><small>sem permissão</small></div><div class="dx-kpi dx-amber dx-locked"><span class="dx-kpi-label">{% if active_plan.plan_type == "PESP" %}Alíneas em atraso{% else %}Ações em atraso{% endif %}</span><strong>🔒</strong><small>sem permissão</small></div>{% endif %}
-    {% if can_view_risks %}
-      <a class="dx-kpi dx-red" href="{% url 'risk_overview' %}?{{ risk_query }}"><span class="dx-kpi-label">Riscos altos ou críticos</span><strong>{{ critical_risk_count }}</strong></a>
-    {% else %}
-      <div class="dx-kpi dx-red dx-locked"><span class="dx-kpi-label">Riscos altos ou críticos</span><strong>🔒</strong><small>sem permissão para ver riscos</small></div>
+    {% else %}<div class="dx-kpi dx-green dx-locked"><span class="dx-kpi-label">{% if active_plan.plan_type == "PESP" %}Alíneas{% else %}Ações estratégicas{% endif %}</span><strong>🔒</strong><small>sem permissão</small></div>{% endif %}
+    {% if can_targets %}
+      <a class="dx-kpi" href="{% url 'target_overview' %}{% if results_query %}?{{ results_query }}{% endif %}"><span class="dx-kpi-label">Metas</span><strong>{{ target_total }}</strong></a>
+    {% endif %}
+    {% if can_indicators %}
+      <a class="dx-kpi" href="{% url 'indicator_overview' %}{% if results_query %}?{{ results_query }}{% endif %}"><span class="dx-kpi-label">Indicadores</span><strong>{{ indicator_total }}</strong></a>
     {% endif %}
   </section>
 
-  <section class="panel sector-execution-panel" aria-label="Ranking de atingimento das metas por setor">
-    <div class="panel-heading"><div><p class="eyebrow">Ranking</p><h2>Atingimento das metas por setor</h2></div><span class="chip chip-neutral">{% if selected_quarter %}{{ selected_quarter }}º trimestre{% elif selected_year %}{{ selected_year }}{% else %}Todo o plano{% endif %}</span></div>
-    <div class="sector-execution-table">
-      <div class="sector-execution-row sector-execution-header"><strong>{% if active_plan.plan_type == "PESP" %}Órgão{% else %}Setor{% endif %}</strong><strong>Execução do plano de ação</strong><strong>Atingimento das metas</strong></div>
-      {% for item in sector_execution|slice:":5" %}
-        <div class="sector-execution-row">
-          <div><strong>{{ item.name }}</strong><small>{{ item.full_name }}</small></div>
-          <div class="sector-usage">{% if item.action_execution != None %}<span class="sector-usage-ring sector-action-ring" style="--sector-progress:{{ item.action_execution|stringformat:'f' }}%"></span><strong>{{ item.action_execution|floatformat:"-1" }}%</strong>{% else %}<span class="muted-text">Sem plano</span>{% endif %}</div>
-          <div class="sector-usage">{% if item.achievement != None %}<span class="sector-usage-ring" style="--sector-progress:{{ item.achievement|stringformat:'f' }}%"></span><strong>{{ item.achievement|floatformat:"-1" }}%</strong>{% else %}<span class="muted-text">Sem aferição</span>{% endif %}</div>
-        </div>
-      {% empty %}<div class="empty-state">Nenhum setor disponível no recorte.</div>{% endfor %}
-      {% if sector_execution|length > 5 %}
-        <details class="sector-execution-more">
-          <summary>Ver todos os setores ({{ sector_execution|length }})</summary>
-          {% for item in sector_execution|slice:"5:" %}
-            <div class="sector-execution-row">
-              <div><strong>{{ item.name }}</strong><small>{{ item.full_name }}</small></div>
-              <div class="sector-usage">{% if item.action_execution != None %}<span class="sector-usage-ring sector-action-ring" style="--sector-progress:{{ item.action_execution|stringformat:'f' }}%"></span><strong>{{ item.action_execution|floatformat:"-1" }}%</strong>{% else %}<span class="muted-text">Sem plano</span>{% endif %}</div>
-              <div class="sector-usage">{% if item.achievement != None %}<span class="sector-usage-ring" style="--sector-progress:{{ item.achievement|stringformat:'f' }}%"></span><strong>{{ item.achievement|floatformat:"-1" }}%</strong>{% else %}<span class="muted-text">Sem aferição</span>{% endif %}</div>
-            </div>
-          {% endfor %}
-        </details>
-      {% endif %}
-    </div>
-  </section>
-
-  <section class="dx-grid">
-    {% if can_exec %}<article class="dx-card">
-      <div class="panel-heading"><div><p class="eyebrow">Execução</p><h2>Situação {% if active_plan.plan_type == "PESP" %}das alíneas{% else %}das ações{% endif %}</h2></div><a class="chip chip-neutral" href="{% url 'action_plan_list' %}{% if base_query %}?{{ base_query }}{% endif %}">{{ action_count }} no total</a></div>
-      <div class="dx-donut-box">
-        <div id="chart-actions" class="dx-chart" style="width:250px" aria-label="Situação das ações: clique em uma fatia para filtrar"></div>
-        <ul class="dx-legend">
-          {% for item in status_summary %}
-            <li><a href="{% url 'pei_overview' %}?{{ item.query }}#objetivo-{{ item.id }}"><i style="background:{{ item.color }}"></i><span>{{ item.label }}</span><strong>{{ item.total }}</strong></a></li>
-          {% endfor %}
-        </ul>
-      </div>
-      <p class="dx-note">Execução média do recorte: <strong>{{ progress_average|floatformat:"-1" }}%</strong></p>
-    </article>{% endif %}
-
-    <article class="dx-card">
-      <div class="panel-heading"><div><p class="eyebrow">Atenção</p><h2>Riscos prioritários</h2></div>{% if can_view_risks %}<a class="chip chip-danger" href="{% url 'risk_overview' %}?{{ risk_query }}">{{ critical_risk_count }} altos ou críticos</a>{% endif %}</div>
-      {% if not can_view_risks %}
-        <div class="empty-state"><strong>Sem permissão para visualizar riscos.</strong><span>Solicite acesso ao administrador do sistema.</span></div>
-      {% elif risk_alerts %}
-        <ul class="risk-list">
-          {% for risk in risk_alerts %}
-            <li><a class="risk-link" href="{% url 'risk_detail' risk.action.id risk.id %}">
-              <span class="risk-score {% if risk.level >= 20 %}risk-critical{% elif risk.level >= 15 %}risk-high{% else %}risk-medium{% endif %}">{{ risk.level }}</span>
-              <div><strong>{{ risk.title }}</strong><small>{% if not unit_filter %}{{ risk.action.coordinating_unit.acronym|default:risk.action.coordinating_unit.name }} · {% endif %}{{ risk.action.code }} · {{ risk.action.title }}</small></div>
-            </a></li>
-          {% endfor %}
-        </ul>
-      {% else %}
-        <div class="empty-state"><strong>Nenhum risco prioritário no recorte.</strong><span>{% if unit_filter %}Os riscos altos e críticos do setor selecionado aparecerão aqui.{% else %}Os riscos altos e críticos de todas as unidades aparecerão aqui.{% endif %}</span></div>
-      {% endif %}
-    </article>
-  </section>
-
-  {% if can_indicators %}
-  <article class="dx-card dx-wide" id="indicadores">
-    <div class="panel-heading"><div><p class="eyebrow">Desempenho e resultados</p><h2>Indicadores</h2></div><a class="chip chip-neutral" href="{% url 'indicator_overview' %}{% if indicator_query %}?{{ indicator_query }}{% endif %}">{{ indicator_total }} indicador{{ indicator_total|pluralize:"es" }}</a></div>
-    {% if indicator_total %}
-      <div class="dx-stats">
-        <a class="dx-stat" href="{% url 'indicator_overview' %}?{% if indicator_query %}{{ indicator_query }}&amp;{% endif %}status=measured"><span>Indicadores com aferição</span><b>{{ indicator_measured_pct }}%</b><small>{{ indicator_measured }} de {{ indicator_total }} no período</small></a>
-        <a class="dx-stat dx-stat-green" href="{% url 'indicator_overview' %}?{% if indicator_query %}{{ indicator_query }}&amp;{% endif %}status=green"><span>Aferições dentro do esperado no período</span><b>{{ indicator_green_pct }}%</b><small>{{ signal_counts.green }} de {{ indicator_measured }} indicadores aferidos</small></a>
-        <a class="dx-stat dx-stat-red" href="{% url 'indicator_overview' %}?{% if indicator_query %}{{ indicator_query }}&amp;{% endif %}status=attention"><span>Aferições que exigem atenção</span><b>{{ indicator_attention }}</b><small>próximas, abaixo ou muito abaixo do esperado</small></a>
-        <a class="dx-stat dx-stat-gray" href="{% url 'indicator_overview' %}?{% if indicator_query %}{{ indicator_query }}&amp;{% endif %}status=gray"><span>Sem resultado aferido</span><b>{{ signal_counts.gray }}</b><small>sem resultado ou dados insuficientes</small></a>
-      </div>
-      <div class="dx-charts">
-        <figure><figcaption>Aferição dos indicadores</figcaption><div id="chart-measured" class="dx-chart" role="img" aria-label="Gráfico de rosca: indicadores aferidos e sem aferição"></div></figure>
-        <figure><figcaption>Situação das aferições</figcaption><div id="chart-signal" class="dx-chart" role="img" aria-label="Gráfico de barras: indicadores por resultado das aferições"></div></figure>
-        <figure><figcaption>Índice médio dos indicadores por {% if active_plan.plan_type == "PESP" %}ação estratégica{% else %}objetivo{% endif %}</figcaption><div id="chart-objectives" class="dx-chart" role="img" aria-label="Gráfico de barras: índice médio dos indicadores por {% if active_plan.plan_type == "PESP" %}ação estratégica{% else %}objetivo{% endif %}"></div></figure>
-      </div>
-      <p class="dx-note">O índice compara o avanço realizado com o esperado até o período selecionado; sem trajetória calculável, considera a meta do período. Os gráficos vão até 100%. Faixas: dentro do esperado ≥ 100% · próximo do esperado ≥ 80% · abaixo do esperado ≥ 50% · muito abaixo do esperado &lt; 50%. Clique em um gráfico para abrir a lista filtrada.</p>
-    {% else %}
-      <div class="empty-state"><strong>Nenhum indicador no recorte.</strong><span>Altere os filtros do painel.</span></div>
-    {% endif %}
+  {% include "core/includes/sector_ranking.html" with heading="Atingimento das metas" rows=sector_target_ranking missing="Sem aferição" period=True %}
+  {% if can_plans %}
+  <article class="panel sector-execution-panel">
+    <div class="panel-heading"><h2>Avanço geral {% if active_plan.plan_type == "PESP" %}das ações estratégicas{% else %}dos objetivos{% endif %}</h2><span class="chip chip-neutral">{{ objective_progress|length }} {% if active_plan.plan_type == "PESP" %}aç{{ objective_progress|length|pluralize:"ão,ões" }}{% else %}objetivo{{ objective_progress|length|pluralize }}{% endif %}</span></div>
+    {% if objective_progress %}
+    <ul class="dx-bars">
+      {% for item in objective_progress %}
+        <li><a href="{% url 'pei_overview' %}?{{ item.query }}#objetivo-{{ item.id }}" title="{% if active_plan.plan_type == "PESP" %}Ver ação estratégica{% else %}{{ item.actions }} ação{{ item.actions|pluralize:"ões" }} · ver ações do objetivo{% endif %}"><span class="dx-bar-label">{{ item.code }} · {{ item.title }}</span><span class="dx-track" aria-hidden="true"><span class="dx-fill" style="--bar-progress:{{ item.average|stringformat:'.1f' }}%;--bar-color:{{ item.color }}"></span></span><b>{{ item.average|floatformat:"-1" }}%</b></a></li>
+      {% endfor %}
+    </ul>
+    {% else %}<div class="empty-state">Nenhum avanço disponível no recorte.</div>{% endif %}
   </article>
   {% endif %}
 
   {% if can_targets %}
   <article class="dx-card dx-wide" id="metas">
-    <div class="panel-heading"><div><p class="eyebrow">Desempenho e resultados</p><h2>Metas</h2></div><a class="chip chip-neutral" href="{% url 'target_overview' %}?{{ target_query }}">{{ target_total }} meta{{ target_total|pluralize }}</a></div>
+    <div class="panel-heading"><h2>Metas</h2><a class="chip chip-neutral" href="{% url 'target_overview' %}?{{ results_query }}">{{ target_total }} meta{{ target_total|pluralize }}</a></div>
     {% if target_total %}
       <div class="dx-stats">
-        <a class="dx-stat" href="{% url 'target_overview' %}?{{ target_query }}"><span>Metas cadastradas</span><b>{{ target_total }}</b><small>ver metas e valores esperados</small></a>
+        <a class="dx-stat" href="{% url 'target_overview' %}?{{ results_query }}"><span>Metas cadastradas</span><b>{{ target_total }}</b></a>
         {% if can_indicators %}
-        <a class="dx-stat dx-stat-green" href="{% url 'target_overview' %}?{{ target_query }}&amp;status=green"><span>Meta alcançada</span><b>{{ target_green_pct }}%</b><small>{{ target_counts.green }} de {{ target_measured }} metas aferidas</small></a>
-        <a class="dx-stat dx-stat-red" href="{% url 'target_overview' %}?{{ target_query }}&amp;status=attention"><span>Abaixo da meta</span><b>{{ target_attention_count }}</b><small>próximo da meta, atingimento parcial ou baixo</small></a>
-        <a class="dx-stat dx-stat-gray" href="{% url 'target_overview' %}?{{ target_query }}&amp;status=unmeasured"><span>Sem indicador aferido</span><b>{{ target_counts.gray|add:target_counts.none }}</b><small>sem indicador vinculado ou sem aferição</small></a>
+        <a class="dx-stat dx-stat-green" href="{% url 'target_overview' %}?{{ results_query }}&amp;status=green"><span>Meta alcançada</span><b>{{ target_green_pct }}%</b></a>
+        <a class="dx-stat dx-stat-red" href="{% url 'target_overview' %}?{{ results_query }}&amp;status=attention"><span>Abaixo da meta</span><b>{{ target_attention_count }}</b></a>
+        <a class="dx-stat dx-stat-gray" href="{% url 'target_overview' %}?{{ results_query }}&amp;status=unmeasured"><span>Sem indicador aferido</span><b>{{ target_counts.gray|add:target_counts.none }}</b></a>
         {% endif %}
       </div>
       {% if can_indicators %}
-      <div class="dx-charts dx-charts-two">
-        <figure><figcaption>Situação das metas</figcaption><div id="chart-targets" class="dx-chart" role="img" aria-label="Gráfico de rosca: metas por situação"></div></figure>
-        <div>
-          <p class="dx-subtitle">Metas que exigem atenção</p>
-          {% if target_attention %}
-            <ul class="dx-attention">
-              {% for item in target_attention %}<li><a href="{{ item.url }}"><i style="background:{{ item.color }}"></i><span><strong>{{ item.code }}</strong> {{ item.description|truncatechars:90 }}</span><em>{{ item.label }}</em></a></li>{% endfor %}
-            </ul>
-          {% else %}<div class="empty-state"><span>Nenhuma meta em atenção, alerta ou crítico.</span></div>{% endif %}
-        </div>
-      </div>
-      <p class="dx-note">A situação da meta vem dos indicadores que a medem: vale o pior indicador aferido. Metas sem indicador vinculado aparecem como “Sem indicador”.</p>
+      <figure class="dx-target-chart">
+        <figcaption>Situação das metas</figcaption>
+        <div id="chart-targets" class="dx-chart" role="img" aria-label="Gráfico de rosca: metas por situação"></div>
+      </figure>
       {% endif %}
     {% else %}
       <div class="empty-state"><strong>Nenhuma meta no recorte.</strong><span>{% if perms.core.add_strategictarget %}Cadastre metas na tela de Metas.{% endif %}</span></div>
@@ -172,97 +98,50 @@
   </article>
   {% endif %}
 
-  {% if objective_progress and can_plans %}
-  <article class="dx-card dx-wide">
-    <div class="panel-heading"><div><p class="eyebrow">Estratégia</p><h2>Progresso por {% if active_plan.plan_type == "PESP" %}ação estratégica{% else %}objetivo estratégico{% endif %}</h2></div><span class="chip chip-neutral">{{ objective_progress|length }} {% if active_plan.plan_type == "PESP" %}aç{{ objective_progress|length|pluralize:"ão,ões" }}{% else %}objetivo{{ objective_progress|length|pluralize }}{% endif %}</span></div>
-    <ul class="dx-bars">
-      {% for item in objective_progress %}
-        <li><a href="{% url 'pei_overview' %}?{{ item.query }}#objetivo-{{ item.id }}" title="{% if active_plan.plan_type == "PESP" %}Ver ação estratégica{% else %}{{ item.actions }} ação{{ item.actions|pluralize:"ões" }} · ver ações do objetivo{% endif %}"><span class="dx-bar-label">{{ item.code }} · {{ item.title }}</span><span class="dx-track"><span class="dx-fill" style="width:{{ item.average|stringformat:'.1f' }}%"></span></span><b>{{ item.average|floatformat:"-1" }}%</b></a></li>
-      {% endfor %}
-    </ul>
-  </article>
-  {% endif %}
-
 {% endblock %}
 {% block extra_script %}
-  {% if can_indicators or can_targets or can_exec %}
+  {% if can_targets and can_indicators and target_total %}
   <script src="{% static 'vendor/highcharts.js' %}"></script>
-  {{ performance_charts|json_script:"performance-charts-data" }}
-  {{ action_chart|json_script:"action-chart-data" }}
+  {{ target_chart|json_script:"target-chart-data" }}
   <script>
     (function () {
-      var data = JSON.parse(document.getElementById('performance-charts-data').textContent);
+      var data = JSON.parse(document.getElementById('target-chart-data').textContent);
+      var points = data.filter(function (point) { return point.y > 0; });
+      var total = data.reduce(function (sum, point) { return sum + point.y; }, 0);
       Highcharts.setOptions({ lang: { decimalPoint: ',', thousandsSep: '.' } });
-      var go = { cursor: 'pointer', point: { events: { click: function () { if (this.options.url) { window.location.href = this.options.url; } }, legendItemClick: function () { if (this.options.url) { window.location.href = this.options.url; } return false; } } } };
-      function donut(id, points, centerText) {
-        var el = document.getElementById(id);
-        if (!el) { return; }
-        Highcharts.chart(id, {
-          chart: {
-            type: 'pie', height: 250, style: { fontFamily: 'inherit' },
-            events: {
-              render: function () {
-                var center = this.series[0].center;
-                if (!this.centerLabel) {
-                  this.centerLabel = this.renderer.text(String(centerText), 0, 0)
-                    .css({ fontSize: '1.5rem', fontWeight: '800', pointerEvents: 'none' })
-                    .attr({ fill: '#0b2a4a', zIndex: 5 })
-                    .add();
-                }
-                var bounds = this.centerLabel.element.getBBox();
-                this.centerLabel.attr({
-                  translateX: this.plotLeft + center[0] - bounds.x - bounds.width / 2,
-                  translateY: this.plotTop + center[1] - bounds.y - bounds.height / 2
-                });
+      Highcharts.chart('chart-targets', {
+        chart: {
+          type: 'pie', height: 360, style: { fontFamily: 'inherit' },
+          events: {
+            render: function () {
+              var center = this.series[0].center;
+              if (!this.centerLabel) {
+                this.centerLabel = this.renderer.text(String(total), 0, 0)
+                  .css({ fontSize: '1.5rem', fontWeight: '800', pointerEvents: 'none' })
+                  .attr({ fill: '#0b2a4a', zIndex: 5 })
+                  .add();
               }
+              var bounds = this.centerLabel.element.getBBox();
+              this.centerLabel.attr({
+                translateX: this.plotLeft + center[0] - bounds.x - bounds.width / 2,
+                translateY: this.plotTop + center[1] - bounds.y - bounds.height / 2
+              });
             }
-          },
-          title: { text: null },
-          credits: { enabled: false },
-          tooltip: { pointFormat: '<b>{point.y}</b> ({point.percentage:.0f}%)' },
-          legend: { enabled: true, labelFormat: '{name}: {y} ({percentage:.0f}%)' },
-          plotOptions: { pie: Object.assign({ innerSize: '62%', dataLabels: { enabled: false }, showInLegend: true, borderWidth: 2 }, go) },
-          series: [{ name: 'Total', data: points }]
-        });
-      }
-      function bars(id, categories, points, suffix, max) {
-        var el = document.getElementById(id);
-        if (!el) { return; }
-        if (!points.length) { el.innerHTML = '<p class="dx-chart-empty">Sem dados para o gráfico.</p>'; return; }
-        Highcharts.chart(id, {
-          chart: { type: 'bar', height: 250, style: { fontFamily: 'inherit' } },
-          title: { text: null }, credits: { enabled: false }, legend: { enabled: false },
-          xAxis: { categories: categories, title: { text: null } },
-          yAxis: { min: 0, max: max || null, title: { text: null }, allowDecimals: false },
-          tooltip: { formatter: function () { return (this.point.full || this.x) + '<br/><b>' + Highcharts.numberFormat(this.y, -1) + suffix + '</b>'; } },
-          plotOptions: { bar: Object.assign({ dataLabels: { enabled: true, formatter: function () { return Highcharts.numberFormat(this.y, -1) + suffix; } }, borderRadius: 3 }, go) },
-          series: [{ name: 'Valor', data: points }]
-        });
-      }
-      donut('chart-actions', JSON.parse(document.getElementById('action-chart-data').textContent).filter(function(p) { return p.y > 0; }), '{{ action_count }}');
-      var total = data.measured.reduce(function (sum, p) { return sum + p.y; }, 0);
-      var measured = data.measured[0] ? data.measured[0].y : 0;
-      donut('chart-measured', data.measured.filter(function (p) { return p.y > 0; }), total ? Math.round(measured / total * 100) + '%' : '0%');
-      bars('chart-signal', data.signal.map(function (p) { return p.name; }), data.signal.map(function (p) { return { y: p.y, color: p.color, url: p.url }; }), '', null);
-      bars('chart-objectives', data.objectives.map(function (p) { return p.name; }), data.objectives.map(function (p) { return { y: p.y, url: p.url, full: p.full, color: p.y >= 100 ? '#16834a' : p.y >= 90 ? '#e5a11b' : p.y >= 70 ? '#e07b1a' : '#d84a4a' }; }), '%', 100);
-      var targetPoints = data.targets.filter(function (p) { return p.y > 0; });
-      var targetTotal = data.targets.reduce(function (sum, p) { return sum + p.y; }, 0);
-      donut('chart-targets', targetPoints, targetTotal);
+          }
+        },
+        title: { text: null },
+        credits: { enabled: false },
+        tooltip: { pointFormat: '<b>{point.y}</b> ({point.percentage:.0f}%)' },
+        legend: { enabled: false },
+        plotOptions: {
+          pie: {
+            innerSize: '62%', dataLabels: { enabled: false }, borderWidth: 2, cursor: 'pointer',
+            point: { events: { click: function () { if (this.options.url) window.location.href = this.options.url; } } }
+          }
+        },
+        series: [{ name: 'Total', data: points }]
+      });
     }());
   </script>
   {% endif %}
-  <script>
-    // No painel, metas vêm antes dos indicadores na leitura da página.
-    (function () {
-      var indicators = document.getElementById('indicadores');
-      var targets = document.getElementById('metas');
-      if (indicators && targets) { indicators.parentNode.insertBefore(targets, indicators); }
-    }());
-    document.querySelectorAll("tr.row-link").forEach(function (row) {
-      row.addEventListener("click", function (event) {
-        if (event.target.closest("a")) { return; }
-        window.location.href = row.dataset.href;
-      });
-    });
-  </script>
 {% endblock %}

@@ -5,6 +5,7 @@ import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from difflib import SequenceMatcher
+from functools import cache
 
 from django.contrib.auth import get_user_model, update_session_auth_hash
 from django.contrib.auth.decorators import login_required, permission_required
@@ -241,18 +242,11 @@ def _indicator_signal(indicator, target=None, year="", evaluation_date=None, qua
             achievement = Decimal("100") if measured >= expected else Decimal("0")
         else:
             achievement = measured / expected * 100
-    if achievement >= 100:
-        code, label = "green", "Meta alcançada"
-    elif achievement >= 80:
-        code, label = "yellow", "Próximo da meta"
-    elif achievement >= 50:
-        code, label = "orange", "Atingimento parcial"
-    else:
-        code, label = "red", "Baixo atingimento"
+    code = _achievement_code(achievement)
     return {
         **(pace or {"calculation_mode": "period", "expected_value": expected}),
         "code": code,
-        "label": label,
+        "label": SIGNAL_STYLE[code][0],
         "achievement": round(float(achievement), 1),
         "measurement": latest,
     }
@@ -266,6 +260,16 @@ SIGNAL_STYLE = {
     "gray": ("Não aferido", "#aebbc8"),
 }
 SIGNAL_SEVERITY = {"green": 1, "yellow": 2, "orange": 3, "red": 4}
+
+
+def _achievement_code(percentage):
+    if percentage >= 100:
+        return "green"
+    if percentage >= 80:
+        return "yellow"
+    if percentage >= 50:
+        return "orange"
+    return "red"
 
 
 def _percent(part, whole):
@@ -422,115 +426,44 @@ def _objective_artifact_ids(objective_id):
     return ids
 
 
-def _performance_summary(user, dash_plans, base_filters, unit_id):
-    """Indicadores (aferição e situação frente à meta) e metas (situação derivada dos indicadores) do painel."""
-
-    def indicator_link(**extra):
-        return f"{reverse('indicator_overview')}?{urlencode({**base_filters, **extra})}"
+def _dashboard_target_summary(user, dash_plans, base_filters, unit_id):
+    """Calcula a situação das metas a partir dos indicadores vinculados."""
 
     indicator_qs = view_scope_by_unit(
         Indicator.objects.filter(artifacts__plan__in=dash_plans),
         user,
         "responsible_unit_id",
         include_unassigned=True,
-    ).prefetch_related("measurements", "artifacts").distinct()
+    ).prefetch_related("measurements").distinct()
     if unit_id:
         indicator_qs = indicator_qs.filter(Q(responsible_unit_id=unit_id) | Q(responsible_units__id=unit_id)).distinct()
 
-    signal_counts = {code: 0 for code in SIGNAL_STYLE}
-    indicator_signal = {}
-    by_objective = {}
-    for indicator in indicator_qs:
-        signal = _indicator_signal(indicator)
-        indicator_signal[indicator.id] = signal["code"]
-        signal_counts[signal["code"]] += 1
-        if signal["achievement"] is not None:
-            for artifact in indicator.artifacts.all():
-                if artifact.artifact_type in STRATEGY_ARTIFACT_TYPES:
-                    by_objective.setdefault(artifact.id, (artifact, []))[1].append(min(signal["achievement"], 100))
-    indicator_total = sum(signal_counts.values())
-    measured = indicator_total - signal_counts["gray"]
-
-    objective_bars = sorted(
-        (
-            {
-                "name": artifact.code,
-                "full": f"{artifact.code} · {artifact.title}",
-                "y": round(sum(values) / len(values), 1),
-                "url": indicator_link(objective=artifact.id, plan=artifact.plan_id),
-            }
-            for artifact, values in by_objective.values()
-        ),
-        key=lambda item: item["name"],
-    )
+    indicator_signal = {indicator.id: _indicator_signal(indicator)["code"] for indicator in indicator_qs}
 
     targets = list(
         _scoped_targets(user, dash_plans, unit_id)
     )
     target_counts = {"green": 0, "yellow": 0, "orange": 0, "red": 0, "gray": 0, "none": 0}
-    attention = []
     for target in targets:
         key = _target_signal(target, indicator_signal)
         target_counts[key] += 1
-        if key in ("yellow", "orange", "red"):
-            attention.append((SIGNAL_SEVERITY[key], target, key))
-    attention.sort(key=lambda item: (-item[0], item[1].code))
 
-    def target_link(target=None, **extra):
-        filters = {**base_filters, **extra}
-        if target:
-            filters.update(plan=target.artifact.plan_id, target=target.id)
-        return f"{reverse('target_overview')}?{urlencode(filters)}"
+    def target_link(**extra):
+        return f"{reverse('target_overview')}?{urlencode({**base_filters, **extra})}"
 
     target_measured = len(targets) - target_counts["gray"] - target_counts["none"]
-    charts = {
-        "measured": [
-            {"name": "Aferidos", "y": measured, "color": "#1769aa", "url": indicator_link(status="measured")},
-            {"name": SIGNAL_STYLE["gray"][0], "y": signal_counts["gray"], "color": SIGNAL_STYLE["gray"][1], "url": indicator_link(status="gray")},
-        ],
-        "signal": [
-            {"name": label, "y": signal_counts[code], "color": SIGNAL_STYLE[code][1], "url": indicator_link(status=code)}
-            for code, label in (
-                ("green", "Dentro do esperado"),
-                ("yellow", "Próximo do esperado"),
-                ("orange", "Abaixo do esperado"),
-                ("red", "Muito abaixo do esperado"),
-            )
-        ],
-        "objectives": objective_bars,
-        "targets": [
-            {"name": SIGNAL_STYLE["green"][0], "y": target_counts["green"], "color": SIGNAL_STYLE["green"][1], "url": target_link(status="green")},
-            {"name": SIGNAL_STYLE["yellow"][0], "y": target_counts["yellow"], "color": SIGNAL_STYLE["yellow"][1], "url": target_link(status="yellow")},
-            {"name": SIGNAL_STYLE["orange"][0], "y": target_counts["orange"], "color": SIGNAL_STYLE["orange"][1], "url": target_link(status="orange")},
-            {"name": SIGNAL_STYLE["red"][0], "y": target_counts["red"], "color": SIGNAL_STYLE["red"][1], "url": target_link(status="red")},
-            {"name": SIGNAL_STYLE["gray"][0], "y": target_counts["gray"], "color": SIGNAL_STYLE["gray"][1], "url": target_link(status="gray")},
-        ],
-    }
+    target_chart = [
+        {"name": SIGNAL_STYLE[code][0], "y": target_counts[code], "color": SIGNAL_STYLE[code][1], "url": target_link(status=code)}
+        for code in SIGNAL_STYLE
+    ]
     return {
-        "indicator_query": urlencode(base_filters),
-        "signal_counts": signal_counts,
-        "indicator_total": indicator_total,
-        "indicator_measured": measured,
-        "indicator_measured_pct": _percent(measured, indicator_total),
-        "indicator_green_pct": _percent(signal_counts["green"], measured),
-        "indicator_attention": signal_counts["yellow"] + signal_counts["orange"] + signal_counts["red"],
-        "target_query": urlencode(base_filters),
+        "indicator_total": len(indicator_signal),
+        "results_query": urlencode(base_filters),
         "target_attention_count": sum(target_counts[code] for code in ("yellow", "orange", "red")),
         "target_total": len(targets),
         "target_counts": target_counts,
-        "target_measured": target_measured,
         "target_green_pct": _percent(target_counts["green"], target_measured),
-        "target_attention": [
-            {
-                "code": target.code or "Meta",
-                "description": target.description,
-                "label": SIGNAL_STYLE[key][0],
-                "color": SIGNAL_STYLE[key][1],
-                "url": target_link(target),
-            }
-            for _, target, key in attention[:5]
-        ],
-        "performance_charts": charts,
+        "target_chart": target_chart,
     }
 
 
@@ -563,25 +496,8 @@ def dashboard(request):
     if selected_status in StrategicAction.Status.values:
         actions = actions.filter(status=selected_status)
 
-    today = timezone.localdate()
     actions = actions.order_by("due_date")
     action_count = actions.count()
-    sector_actions = actions.exclude(coordinating_unit__unit_type=OrganizationalUnit.UnitType.ORGAN)
-    deadline_alert = actions.filter(due_date__lt=today).exclude(
-        status__in=[StrategicAction.Status.COMPLETED, StrategicAction.Status.SUSPENDED]
-    )
-    risks = list(
-        Risk.objects.filter(action__in=actions).select_related("action", "action__coordinating_unit", "activity")
-    )
-    status_summary = [
-        {
-            "code": code,
-            "label": label,
-            "total": actions.filter(status=code).count(),
-        }
-        for code, label in StrategicAction.Status.choices
-    ]
-    progress_average = actions.aggregate(average=Avg("progress"))["average"] or 0
     objective_query = PlanArtifact.objects.filter(plan__in=plans, artifact_type=PlanArtifact.ArtifactType.OBJECTIVE)
     if selected_plan.isdigit():
         objective_query = objective_query.filter(plan_id=selected_plan)
@@ -603,58 +519,40 @@ def dashboard(request):
             | Q(indicators__in=scoped_indicators)
         ).distinct()
 
-    # Riscos prioritários: apenas altos e críticos do recorte (setor selecionado ou todos os setores).
-    risk_alerts = sorted(
-        [risk for risk in risks if risk.level >= 15],
-        key=lambda risk: (-risk.level, risk.title),
-    )[:5]
-    can_view_risks = request.user.has_perm("core.view_risk")
-
-    # Donut e legenda clicável: cada situação leva à lista de execução já filtrada.
-    status_colors = {
-        "NAO_INICIADA": "#aebbc8",
-        "EM_ANDAMENTO": "#246449" if request.active_plan and request.active_plan.plan_type == Plan.PlanType.PESP else "#1769aa",
-        "CONCLUIDA": "#20a46b",
-        "ATRASADA": "#e5a11b",
-        "BLOQUEADA": "#d84a4a",
-        "SUSPENSA": "#7357c9",
-    }
     base_filters = {key: value for key, value in (("plan", selected_plan), ("unit", selected_unit if unit_filter else "")) if value}
-    stops, cursor = [], 0.0
-    for item in status_summary:
-        item["color"] = status_colors.get(item["code"], "#aebbc8")
-        item["query"] = urlencode({**base_filters, "status": item["code"]})
-        if action_count and item["total"]:
-            end = cursor + item["total"] / action_count * 100
-            stops.append(f"{item['color']} {cursor:.2f}% {end:.2f}%")
-            cursor = end
-    donut_gradient = f"conic-gradient({', '.join(stops)})" if stops else "conic-gradient(#e9eff4 0 100%)"
 
     # Progresso médio por objetivo estratégico (as ações podem estar em projetos abaixo do objetivo).
     dash_plans = plans.filter(pk=selected_plan) if selected_plan.isdigit() else plans
     artifacts = {item.id: item for item in PlanArtifact.objects.filter(plan__in=dash_plans)}
-    progress_by_objective = {}
-    for artifact_id, progress in actions.values_list("artifact_id", "progress"):
+
+    @cache
+    def objective_for_artifact(artifact_id):
         node = artifacts.get(artifact_id)
         while node is not None and node.artifact_type not in STRATEGY_ARTIFACT_TYPES:
             node = artifacts.get(node.parent_id)
-        if node is not None:
-            progress_by_objective.setdefault(node.id, []).append(float(progress or 0))
-    objective_progress = [
-        {
+        return node.id if node is not None else None
+
+    progress_by_objective = {}
+    for artifact_id, progress in actions.values_list("artifact_id", "progress"):
+        objective_id = objective_for_artifact(artifact_id)
+        if objective_id is not None:
+            progress_by_objective.setdefault(objective_id, []).append(float(progress or 0))
+    objective_progress = []
+    for objective_id, values in progress_by_objective.items():
+        progress = round(sum(values) / len(values), 1)
+        objective_progress.append({
             "id": objective_id,
             "code": artifacts[objective_id].code,
             "title": artifacts[objective_id].title,
             "plan_id": artifacts[objective_id].plan_id,
             "query": urlencode({**base_filters, **({"status": selected_status} if selected_status else {}), "objective": objective_id, "plan": artifacts[objective_id].plan_id}),
-            "average": round(sum(values) / len(values), 1),
+            "average": progress,
+            "color": SIGNAL_STYLE[_achievement_code(progress)][1],
             "actions": len(values),
-        }
-        for objective_id, values in progress_by_objective.items()
-    ]
+        })
     objective_progress.sort(key=lambda item: item["code"])
 
-    performance = _performance_summary(request.user, dash_plans, base_filters, selected_unit if unit_filter else "")
+    target_summary = _dashboard_target_summary(request.user, dash_plans, base_filters, selected_unit if unit_filter else "")
 
     sector_indicators = view_scope_by_unit(
         Indicator.objects.filter(artifacts__plan__in=dash_plans).distinct(),
@@ -664,10 +562,8 @@ def dashboard(request):
         sector_indicators = sector_indicators.filter(
             Q(responsible_unit_id=selected_unit) | Q(responsible_units__id=selected_unit)
         ).distinct()
-    sector_execution = []
+    sector_target_ranking = []
     for unit in units.filter(pk=selected_unit) if unit_filter else units:
-        unit_actions = _actions_for_selected_unit(actions, unit.id, request.active_plan)
-        action_values = list(unit_actions.values_list("progress", flat=True))
         values = []
         for indicator in sector_indicators.filter(
             Q(responsible_unit_id=unit.id) | Q(responsible_units__id=unit.id)
@@ -675,23 +571,21 @@ def dashboard(request):
             achievement = _indicator_signal(indicator, year=selected_year, quarter=selected_quarter).get("achievement")
             if achievement is not None:
                 values.append(min(float(achievement), 100.0))
-        sector_execution.append({
+        value = round(sum(values) / len(values), 1) if values else None
+        sector_target_ranking.append({
             "name": unit.acronym or unit.name,
             "full_name": unit.name,
-            "action_execution": round(sum(float(value or 0) for value in action_values) / len(action_values), 1) if action_values else None,
-            "achievement": round(sum(values) / len(values), 1) if values else None,
+            "value": value,
+            "color": SIGNAL_STYLE[_achievement_code(value)][1] if value is not None else None,
         })
+    sector_target_ranking.sort(key=lambda row: (row["value"] is not None, row["value"] or 0), reverse=True)
     dashboard_years = sorted(
         {year for plan in dash_plans for year in range(plan.start_date.year, plan.end_date.year + 1)},
         reverse=True,
     )
-    sector_execution.sort(
-        key=lambda item: (item["achievement"] is not None, item["achievement"] or 0),
-        reverse=True,
-    )
 
     context = {
-        **performance,
+        **target_summary,
         "plans": plans,
         "units": units,
         "selected_plan": selected_plan,
@@ -700,31 +594,17 @@ def dashboard(request):
         "selected_year": selected_year,
         "selected_quarter": selected_quarter,
         "dashboard_years": dashboard_years,
-        "sector_execution": sector_execution,
-        "can_view_risks": can_view_risks,
+        "sector_target_ranking": sector_target_ranking,
         "can_plans": request.user.has_perm("core.view_plan"),
         "can_exec": request.user.has_perm("core.view_actionplan"),
         "can_indicators": request.user.has_perm("core.view_indicator"),
         "can_targets": request.user.has_perm("core.view_strategictarget"),
         "base_query": urlencode({**base_filters, **({"status": selected_status} if selected_status else {})}),
-        "risk_query": urlencode({**base_filters, **({"action_status": selected_status} if selected_status else {}), "level": "priority"}),
-        "delayed_query": urlencode({**base_filters, **({"status": selected_status} if selected_status else {}), "overdue": "1"}),
-        "donut_gradient": donut_gradient,
         "objective_progress": objective_progress,
         "actions_status_choices": StrategicAction.Status.choices,
         "action_count": action_count,
         "objective_count": objective_query.count(),
         "objective_query": urlencode({**base_filters, **({"status": selected_status} if selected_status else {}), "objectives": ",".join(str(pk) for pk in objective_query.values_list("pk", flat=True)), "dashboard": "1"}),
-        "action_chart": [{"name": item["label"], "y": item["total"], "color": item["color"], "url": f"{reverse('action_plan_list')}?{item['query']}"} for item in status_summary],
-        "delayed_count": deadline_alert.count(),
-        "blocked_count": actions.filter(status=StrategicAction.Status.BLOCKED).count(),
-        "critical_risk_count": sum(1 for risk in risks if risk.level >= 15),
-        "progress_average": round(float(progress_average), 1),
-        "status_summary": status_summary,
-        "can_add_actions": request.user.is_staff and request.user.has_perm("core.add_strategicaction"),
-        "risk_alerts": risk_alerts,
-        "unit_filter": unit_filter,
-        "today": today,
     }
     return render(request, "core/dashboard.html", context)
 
@@ -784,8 +664,6 @@ def pei_overview(request):
             "selected_unit": selected_unit,
             "pesp_actions": list(groups.values()),
             "action_count": len(groups),
-            "alinea_count": len(actions),
-            "progress_average": sum(float(action.progress) for action in actions) / len(actions) if actions else 0,
             "expand_pesp_action": focused_action.isdigit() or focused_item.isdigit(),
         })
 
@@ -907,7 +785,11 @@ def pei_overview(request):
                 if item.artifact_type == PlanArtifact.ArtifactType.OBJECTIVE
             ]
             axes.append({"artifact": axis, "objectives": objectives})
-        dimension_groups.append({"artifact": dimension, "axes": axes})
+        dimension_groups.append({
+            "artifact": dimension,
+            "axes": axes,
+            "expanded": any(objective["expanded"] for axis in axes for objective in axis["objectives"]),
+        })
 
     # Mantém visíveis cadastros antigos que ainda não têm dimensão/eixo associados.
     orphan_objectives = [
@@ -917,7 +799,6 @@ def pei_overview(request):
         and (not item.parent_id or item.parent.artifact_type != PlanArtifact.ArtifactType.AXIS)
     ]
 
-    progress_average = sum(float(action.progress) for action in actions) / len(actions) if actions else 0
     context = {
         "plans": request.available_plans,
         "units": units,
@@ -926,10 +807,8 @@ def pei_overview(request):
         "selected_plan": str(plan.id),
         "dimension_groups": dimension_groups,
         "orphan_objectives": orphan_objectives,
-        "objective_count": sum(item.artifact_type == PlanArtifact.ArtifactType.OBJECTIVE for item in artifacts),
-        "project_count": sum(item.artifact_type == PlanArtifact.ArtifactType.PROJECT for item in artifacts),
+        "expand_orphan_objectives": any(objective["expanded"] for objective in orphan_objectives),
         "action_count": len(actions),
-        "progress_average": round(progress_average, 1),
     }
     return render(request, "core/pei_overview.html", context)
 

@@ -11,40 +11,37 @@
     {% if plan %}<span class="chip chip-neutral">{{ plan.start_date|date:"Y" }}–{{ plan.end_date|date:"Y" }}</span>{% endif %}
   </section>
 
-  {% if plans %}<form class="dashboard-filters" data-manual-submit method="post" action="{% url 'select_plan' %}" aria-label="Seleção do plano estratégico">
-    {% csrf_token %}
-    <label>Plano
-      <select name="plan">
-        {% for available_plan in plans %}<option value="{{ available_plan.id }}" {% if selected_plan == available_plan.id|stringformat:"s" %}selected{% endif %}>{{ available_plan.acronym }} · {{ available_plan.name }}</option>{% endfor %}
-      </select>
-    </label>
-    <button type="submit" class="button button-primary">Selecionar plano</button>
-  </form>{% endif %}
+  {% if plans or plan %}
+  <div class="dashboard-filters plan-filters">
+    {% if plans %}<form class="dashboard-filters" data-manual-submit method="post" action="{% url 'select_plan' %}" aria-label="Seleção do plano estratégico">
+      {% csrf_token %}
+      <label class="filter-wide">Plano
+        <select name="plan">
+          {% for available_plan in plans %}<option value="{{ available_plan.id }}" {% if selected_plan == available_plan.id|stringformat:"s" %}selected{% endif %}>{{ available_plan.acronym }} · {{ available_plan.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="button button-primary">Selecionar plano</button>
+    </form>{% endif %}
 
-  {% if plan %}<form class="dashboard-filters" method="get" aria-label="Filtro de unidades">
-    <input type="hidden" name="plan" value="{{ plan.pk }}">
-    <label>{% if active_plan.plan_type == "PESP" %}Órgão{% else %}Setor{% endif %}
-      <select name="unit"><option value="">{% if active_plan.plan_type == "PESP" %}Todos os órgãos disponíveis{% else %}Todos os setores disponíveis{% endif %}</option>{% for unit in units %}<option value="{{ unit.id }}" {% if selected_unit == unit.id|stringformat:"s" %}selected{% endif %}>{{ unit.acronym|default:unit.name }}</option>{% endfor %}</select>
-    </label>
-    <a class="button button-primary clear-filter" href="{% url 'pei_overview' %}{% if selected_plan %}?plan={{ selected_plan }}{% endif %}">Limpar</a>
-  </form>{% endif %}
+    {% if plan %}<form class="dashboard-filters" method="get" aria-label="Filtro de unidades">
+      <input type="hidden" name="plan" value="{{ plan.pk }}">
+      <label>{% if active_plan.plan_type == "PESP" %}Órgão{% else %}Setor{% endif %}
+        <select name="unit"><option value="">{% if active_plan.plan_type == "PESP" %}Todos os órgãos disponíveis{% else %}Todos os setores disponíveis{% endif %}</option>{% for unit in units %}<option value="{{ unit.id }}" {% if selected_unit == unit.id|stringformat:"s" %}selected{% endif %}>{{ unit.acronym|default:unit.name }}</option>{% endfor %}</select>
+      </label>
+      <a class="button button-primary clear-filter" href="{% url 'pei_overview' %}{% if selected_plan %}?plan={{ selected_plan }}{% endif %}">Limpar</a>
+    </form>{% endif %}
+  </div>
+  {% endif %}
 
   {% if plan.plan_type == "PESP" %}
     {% include "core/includes/pesp_strategy.html" %}
   {% elif plan %}
-    <section class="metrics strategy-metrics" aria-label="Resumo do plano estratégico">
-      <article class="metric-card metric-blue"><span>Objetivos estratégicos</span><strong>{{ objective_count }}</strong></article>
-      <article class="metric-card"><span>Projetos estratégicos</span><strong>{{ project_count }}</strong></article>
-      <article class="metric-card"><span>Ações estratégicas</span><strong>{{ action_count }}</strong></article>
-      <article class="metric-card"><span>Execução média</span><strong>{{ progress_average|floatformat:"-1" }}%</strong></article>
-    </section>
-
     <section class="strategy-map" aria-label="Estrutura do plano {{ plan.acronym }}">
       {% for dimension_group in dimension_groups %}
-        <article class="strategy-dimension">
-          <header>
+        <details class="strategy-dimension"{% if dimension_group.expanded %} open{% endif %}>
+          <summary>
             <h2>Dimensão BSC: {{ dimension_group.artifact.title }}</h2>
-          </header>
+          </summary>
           {% for axis_group in dimension_group.axes %}
             <section class="strategy-axis">
               <div class="strategy-axis-heading">
@@ -63,16 +60,16 @@
           {% empty %}
             <p class="strategy-empty">Nenhum eixo vinculado a esta dimensão.</p>
           {% endfor %}
-        </article>
+        </details>
       {% endfor %}
 
       {% if orphan_objectives %}
-        <article class="strategy-dimension">
-          <header><span class="strategy-level">Estrutura em revisão</span><h2>Objetivos ainda sem dimensão e eixo</h2></header>
+        <details class="strategy-dimension"{% if expand_orphan_objectives %} open{% endif %}>
+          <summary><div><span class="strategy-level">Estrutura em revisão</span><h2>Objetivos ainda sem dimensão e eixo</h2></div></summary>
           <div class="strategy-objectives strategy-orphans">
             {% for objective in orphan_objectives %}{% include "core/includes/strategic_objective.html" with objective=objective %}{% endfor %}
           </div>
-        </article>
+        </details>
       {% endif %}
     </section>
   {% else %}

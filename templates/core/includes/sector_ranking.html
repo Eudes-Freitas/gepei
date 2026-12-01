@@ -1,0 +1,15 @@
+<section class="panel sector-execution-panel" aria-label="{{ heading }} por {% if active_plan.plan_type == 'PESP' %}órgão{% else %}setor{% endif %}">
+  <div class="panel-heading">
+    <h2>{{ heading }} por {% if active_plan.plan_type == "PESP" %}órgão{% else %}setor{% endif %}</h2>
+    {% if period %}<span class="chip chip-neutral">{% if selected_quarter %}{{ selected_quarter }}º trimestre{% elif selected_year %}{{ selected_year }}{% else %}Todo o plano{% endif %}</span>{% endif %}
+  </div>
+  <div class="sector-ranking-chart">
+    {% include "core/includes/sector_ranking_rows.html" with rows=rows|slice:":5" %}
+    {% if rows|length > 5 %}
+      <details class="sector-execution-more">
+        <summary>Ver {% if active_plan.plan_type == "PESP" %}todos os órgãos{% else %}todos os setores{% endif %} ({{ rows|length }})</summary>
+        {% include "core/includes/sector_ranking_rows.html" with rows=rows|slice:"5:" %}
+      </details>
+    {% endif %}
+  </div>
+</section>

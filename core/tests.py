@@ -514,13 +514,13 @@ class DashboardAndRiskTests(TestCase):
         self.assertNotContains(self.client.get("/metas/"), "Nova meta")
         self.assertEqual(self.client.post("/metas/", payload).status_code, 403)
         self.assertEqual(self.client.post("/metas/", {**payload, "target_id": target.id}).status_code, 403)
-    def test_dashboard_performance_charts_show_measured_and_on_target_percentages(self):
-        good = Indicator.objects.create(code="IE 01.1", name="Capacitados")
-        bad = Indicator.objects.create(code="IE 01.2", name="Satisfação")
-        none = Indicator.objects.create(code="IE 01.3", name="Sem aferição")
+    def test_dashboard_shows_result_cards_and_target_chart_without_indicator_section(self):
+        good = Indicator.objects.create(code="IE 01.1", name="Capacitados", responsible_unit=self.unit)
+        bad = Indicator.objects.create(code="IE 01.2", name="Satisfação", responsible_unit=self.unit)
+        none = Indicator.objects.create(code="IE 01.3", name="Sem aferição", responsible_unit=self.unit)
         for indicator in (good, bad, none):
             indicator.artifacts.add(self.artifact)
-        for indicator, measured in ((good, "100"), (bad, "50")):
+        for indicator, measured in ((good, "100"), (bad, "40")):
             IndicatorMeasurement.objects.create(
                 indicator=indicator, reference_period="2026", measured_value=measured,
                 expected_value=Decimal("100"), recorded_by=self.user,
@@ -530,14 +530,22 @@ class DashboardAndRiskTests(TestCase):
         self.client.login(username="copin", password="senha-segura")
         response = self.client.get("/")
         self.assertEqual(response.context["indicator_total"], 3)
-        self.assertEqual(response.context["indicator_measured_pct"], 67)
-        self.assertEqual(response.context["indicator_green_pct"], 50)
-        self.assertEqual(response.context["signal_counts"]["red"], 1)
+        self.assertContains(
+            response,
+            f'<a class="dx-kpi" href="/metas/?unit={self.unit.pk}"><span class="dx-kpi-label">Metas</span><strong>1</strong></a>',
+        )
+        self.assertContains(
+            response,
+            f'<a class="dx-kpi" href="/indicadores/?unit={self.unit.pk}"><span class="dx-kpi-label">Indicadores</span><strong>3</strong></a>',
+        )
         self.assertEqual(response.context["target_counts"]["red"], 1)  # a meta vale pelo pior indicador aferido
-        self.assertEqual(response.context["target_attention"][0]["code"], "Mt 01.1")
-        self.assertContains(response, 'id="chart-measured"')
+        self.assertNotContains(response, "Metas que exigem atenção")
+        self.assertNotContains(response, 'id="indicadores"')
+        self.assertNotContains(response, 'id="chart-measured"')
         self.assertContains(response, 'id="chart-targets"')
-        self.assertContains(response, "/indicadores/?status=red")
+        self.assertNotContains(response, 'class="dx-note"')
+        self.assertNotContains(response, "metas aferidas</small>")
+        self.assertContains(response, "status=red")
     def test_dashboard_clicks_filter_the_destination(self):
         self.client.force_login(self.user)
         for code, value in (("good", "100"), ("attention", "95"), ("critical", "50"), ("empty", None)):
@@ -550,22 +558,16 @@ class DashboardAndRiskTests(TestCase):
                     expected_value=Decimal("100"), recorded_by=self.user)
         StrategicTarget.objects.create(artifact=self.artifact, code="unlinked", description="Sem indicador")
         response = self.client.get("/")
-        charts = response.context["performance_charts"]
-        for point in charts["targets"]:
+        for point in response.context["target_chart"]:
             destination = self.client.get(point["url"])
             self.assertEqual(destination.status_code, 200)
             self.assertEqual(len(destination.context["targets"]), point["y"])
-        for point in charts["measured"] + charts["signal"]:
-            destination = self.client.get(point["url"])
-            self.assertEqual(len(destination.context["indicator_rows"]), point["y"])
         destination = self.client.get("/indicadores/?status=attention")
         self.assertEqual({row["indicator"].code for row in destination.context["indicator_rows"]}, {"attention", "critical"})
         destination = self.client.get("/metas/?status=unmeasured")
         self.assertEqual({target.code for target in destination.context["targets"]}, {"empty"})
-        target_url = response.context["target_attention"][0]["url"]
-        self.assertEqual(len(self.client.get(target_url).context["targets"]), 1)
 
-    def test_dashboard_overdue_priority_and_objective_links(self):
+    def test_dashboard_hides_overdue_and_priority_blocks(self):
         self.client.force_login(self.user)
         self.action.due_date = date(2020, 1, 1)
         self.action.save()
@@ -575,13 +577,74 @@ class DashboardAndRiskTests(TestCase):
         for score in (2, 4):
             self.create_risk(action=self.action, owner=self.user, title=f"Risco {score}", cause="Teste", probability=score, impact=score)
         response = self.client.get("/")
-        destination = self.client.get("/planos-de-acao/?" + response.context["delayed_query"])
+        self.assertNotContains(response, "Ações em atraso")
+        self.assertNotContains(response, "Riscos altos ou críticos")
+        self.assertNotContains(response, "Riscos prioritários")
+        destination = self.client.get("/planos-de-acao/", {"overdue": "1"})
         self.assertEqual(list(destination.context["actions"]), [self.action])
-        destination = self.client.get("/riscos/?" + response.context["risk_query"])
-        self.assertEqual(len(destination.context["risks"]), response.context["critical_risk_count"])
+        destination = self.client.get("/riscos/", {"level": "priority"})
+        self.assertEqual(len(destination.context["risks"]), 1)
         bar = next(item for item in response.context["objective_progress"] if item["code"] == self.artifact.code)
-        destination = self.client.get("/planos-de-acao/?" + bar["query"])
-        self.assertEqual(list(destination.context["actions"]), [self.action])
+        destination = self.client.get("/pei/?" + bar["query"])
+        self.assertContains(destination, f'id="acao-{self.action.pk}"')
+        self.assertNotContains(destination, "Outra ação")
+
+    def test_dashboard_ranks_sector_targets_and_shows_overall_objective_progress(self):
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_superuser"])
+        self.client.force_login(self.user)
+        other_unit = OrganizationalUnit.objects.create(
+            organization=self.unit.organization, name="Outro setor", acronym="OUT",
+            unit_type=OrganizationalUnit.UnitType.SECTOR,
+        )
+        empty_unit = OrganizationalUnit.objects.create(
+            organization=self.unit.organization, name="Setor sem registros", acronym="SEM",
+            unit_type=OrganizationalUnit.UnitType.SECTOR,
+        )
+        second_objective = PlanArtifact.objects.create(
+            plan=self.artifact.plan, artifact_type=PlanArtifact.ArtifactType.OBJECTIVE, code="OE 02",
+        )
+        project = PlanArtifact.objects.create(
+            plan=self.artifact.plan, parent=self.artifact,
+            artifact_type=PlanArtifact.ArtifactType.PROJECT, code="PR 01",
+        )
+        StrategicAction.objects.filter(pk=self.action.pk).update(progress=100)
+        for artifact, unit, code, progress in (
+            (project, self.unit, "AE 01.02", 100),
+            (second_objective, self.unit, "AE 02.01", 0),
+            (second_objective, other_unit, "AE 02.02", 60),
+        ):
+            StrategicAction.objects.create(artifact=artifact, coordinating_unit=unit, code=code, progress=progress)
+        for unit, value in ((self.unit, 80), (other_unit, 90)):
+            indicator = Indicator.objects.create(code=unit.acronym, name=unit.name, responsible_unit=unit)
+            indicator.artifacts.add(self.artifact)
+            IndicatorMeasurement.objects.create(
+                indicator=indicator, reference_period="2026", measured_value=value,
+                expected_value=100, recorded_by=self.user,
+            )
+
+        response = self.client.get("/")
+        self.assertNotContains(response, 'id="chart-actions"')
+        self.assertContains(response, "<h2>Avanço geral dos objetivos</h2>")
+        self.assertNotContains(response, "Avanço dos objetivos por setor")
+        self.assertEqual(
+            [(item["code"], item["average"]) for item in response.context["objective_progress"]],
+            [("OE 01", 100), ("OE 02", 30)],
+        )
+        self.assertContains(response, '--bar-progress:30.0%;--bar-color:#d84a4a')
+        self.assertContains(response, '--bar-progress:100.0%;--bar-color:#16834a')
+        self.assertContains(response, '--bar-progress:80.000000%;--bar-color:#e5a11b')
+        self.assertNotContains(response, "Avanço das ações por setor")
+        self.assertContains(response, "<h2>Atingimento das metas por setor</h2>")
+        self.assertContains(response, '<ol class="sector-ranking-columns">')
+        self.assertContains(response, "Sem aferição")
+        self.assertEqual(
+            [(row["name"], row["value"]) for row in response.context["sector_target_ranking"]],
+            [("OUT", 90), ("COPIN", 80), (empty_unit.acronym, None)],
+        )
+        filtered = self.client.get("/", {"unit": other_unit.pk})
+        self.assertContains(filtered, '--bar-progress:60.0%;--bar-color:#e07b1a')
+        self.assertEqual([row["name"] for row in filtered.context["sector_target_ranking"]], ["OUT"])
 
     def test_strategy_selection_expands_objective_and_filters_actions(self):
         self.client.force_login(self.user)
@@ -925,7 +988,6 @@ class DashboardAndRiskTests(TestCase):
             self.assertEqual(dashboard.context["action_count"], 1)
             self.assertEqual(dashboard.context["indicator_total"], 1)
             self.assertEqual(dashboard.context["target_total"], 1)
-            self.assertEqual(dashboard.context["critical_risk_count"], 1)
             results = self.client.get("/indicadores/", query)
             self.assertEqual(results.context["selected_unit"], str(self.unit.pk))
             self.assertEqual(len(results.context["indicator_rows"]), 1)
@@ -1798,10 +1860,10 @@ class DashboardAndRiskTests(TestCase):
     def test_dashboard_links_and_indicator_card(self):
         self.client.login(username="copin", password="senha-segura")
         response = self.client.get("/")
-        self.assertContains(response, "Desempenho e resultados")
+        self.assertNotContains(response, "Desempenho e resultados")
         self.assertContains(response, "/indicadores/")
         self.assertContains(response, "/metas/")
-        self.assertContains(response, "/planos-de-acao/?status=ATRASADA")
+        self.assertContains(response, f'href="/planos-de-acao/?unit={self.unit.pk}"')
 
     def test_non_administrator_only_sees_own_sector(self):
         other_unit = OrganizationalUnit.objects.create(
@@ -3770,6 +3832,15 @@ class PlanAccessTests(TestCase):
         self.assertContains(overview, "Eixo Estratégico 01:")
         self.assertContains(overview, "Desenvolvimento de Recursos Humanos")
         self.assertContains(overview, "Eixo Estratégico 09:")
+        self.assertContains(overview, '<div class="dashboard-filters plan-filters">')
+        self.assertNotContains(overview, 'class="metric-card')
+        dimension_count = len(overview.context["dimension_groups"])
+        self.assertGreater(dimension_count, 1)
+        self.assertContains(overview, '<details class="strategy-dimension">', count=dimension_count)
+        self.assertNotContains(overview, '<details class="strategy-dimension" open>')
+        objective = overview.context["dimension_groups"][0]["axes"][0]["objectives"][0]["artifact"]
+        focused = self.client.get("/pei/", {"objective": objective.pk})
+        self.assertContains(focused, '<details class="strategy-dimension" open>', count=1)
         self.assertEqual(self.client.post("/planos/selecionar/", {"plan": self.pesp.pk}).status_code, 403)
         foreign = StrategicAction.objects.filter(artifact__plan=self.pesp, is_execution_item=True).first()
         self.assertEqual(self.client.get(f"/planos-de-acao/{foreign.pk}/").status_code, 404)
@@ -3787,7 +3858,7 @@ class PlanAccessTests(TestCase):
         for url in ("/", "/pei/", "/planos-de-acao/", "/riscos/", "/metas/", "/indicadores/", "/relatorios/"):
             with self.subTest(url=url):
                 response = self.client.get(url, {"plan": self.pei.pk})
-                self.assertContains(response, 'class="theme-pesp"')
+                self.assertContains(response, '<body class="app-shell theme-pesp">')
                 self.assertEqual(response.context["active_plan"], self.pesp)
         strategy = self.client.get("/pei/")
         self.assertContains(strategy, "AE 16")
@@ -3840,7 +3911,10 @@ class PlanAccessTests(TestCase):
         self.assertContains(page, "Reduzir homicídios e outros crimes violentos letais")
         self.assertNotContains(page, "Objetivos ainda sem dimensão e eixo")
         self.assertNotContains(page, "Projetos estratégicos")
+        self.assertNotContains(page, 'class="metric-card')
+        self.assertContains(page, '<details class="strategy-dimension">', count=1)
         focused = self.client.get("/pei/", {"objective": first.artifact_id})
+        self.assertContains(focused, '<details class="strategy-dimension" open>', count=1)
         self.assertEqual(len(focused.context["pesp_actions"][0]["alineas"]), 14)
         self.assertEqual({unit.exclusive_plan_id for unit in page.context["units"]}, {self.pesp.pk})
         self.assertEqual(page.context["action_count"], 16)
