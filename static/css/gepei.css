@@ -31,8 +31,10 @@ a { color:var(--blue-700); text-decoration:none; } a:hover { text-decoration:und
 .brand { color:#fff; font-size:1.25rem; font-weight:800; letter-spacing:.06em; }
 .brand-plan { display:block; font-size:.75rem; font-weight:600; letter-spacing:.04em; }
 nav { display:flex; align-items:center; gap:.35rem; } nav a,nav button { color:#fff; background:none; border:0; border-radius:.45rem; font:inherit; cursor:pointer; padding:.55rem .7rem; } nav a:hover,nav button:hover { background:rgba(255,255,255,.12); text-decoration:none; } nav a.nav-active { background:var(--accent); box-shadow:inset 0 -3px 0 #79d5d4; color:#fff; font-weight:700; } nav a.nav-active:hover { background:var(--accent-dark); } nav a:focus-visible,nav button:focus-visible { outline:2px solid #fff; outline-offset:2px; } nav form { margin:0; }
-.sidebar-nav { align-items:stretch; display:flex; flex-direction:column; flex-wrap:nowrap; gap:.35rem; }
+.sidebar-nav { align-items:stretch; display:flex; flex:1; flex-direction:column; flex-wrap:nowrap; gap:.35rem; }
 .sidebar-nav button { text-align:left; width:100%; }
+.sidebar-account { border-top:1px solid rgba(231,245,255,.2); display:grid; gap:.35rem; margin-top:auto; padding-top:.75rem; }
+.sidebar-account form { margin:0; }
 .nav-group > summary {
   align-items:center;
   border-radius:.45rem;

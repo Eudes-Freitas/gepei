@@ -16,9 +16,9 @@
         {% for plan in plans %}<option value="{{ plan.id }}" {% if selected_plan == plan.id|stringformat:"s" %}selected{% endif %}>{{ plan.acronym }} · {{ plan.name }}</option>{% endfor %}
       </select>
     </label>
-    <label>Unidade responsável
+    <label>Setor
       <select name="unit">
-        <option value="">Todas as unidades</option>
+        <option value="">Todos os setores</option>
         {% for unit in units %}<option value="{{ unit.id }}" {% if selected_unit == unit.id|stringformat:"s" %}selected{% endif %}>{{ unit.acronym|default:unit.name }}</option>{% endfor %}
       </select>
     </label>
