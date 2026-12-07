@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<main class="page-shell">
+  <h1>Relatórios consolidados — Schema V2</h1>
+  <section class="panel responsive-table">
+    <table>
+      <thead><tr><th>Tipo</th><th>Plano</th><th>Unidade</th><th>Ano</th><th>Trimestre</th><th>Situação</th></tr></thead>
+      <tbody>
+      {% for report in reports %}
+        <tr><td>{{ report.report_type }}</td><td>{{ report.plan_id }}</td><td>{{ report.unit_id }}</td><td>{{ report.year|default:"—" }}</td><td>{{ report.quarter|default:"—" }}</td><td>{{ report.status }}</td></tr>
+      {% empty %}<tr><td colspan="6">Nenhum relatório consolidado.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </section>
+</main>
+{% endblock %}

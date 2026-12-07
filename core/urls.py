@@ -1,9 +1,20 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
 
-from . import views, quarterly_reports
+from . import views, quarterly_reports, schema_v2
 
 urlpatterns = [
+    path("v2/status/", schema_v2.status, name="schema_v2_status"),
+    path("v2/atividades/<int:activity_id>/registros/", schema_v2.activity_records, name="schema_v2_activity_records"),
+    path("v2/atividades/<int:activity_id>/acompanhar/", schema_v2.activity_follow_up, name="schema_v2_activity_follow_up"),
+    path("v2/itens-plano/", schema_v2.plan_items, name="schema_v2_plan_items"),
+    path("v2/itens-plano/visualizar/", schema_v2.plan_items_page, name="schema_v2_plan_items_page"),
+    path("v2/indicadores/<int:indicator_id>/vinculos/", schema_v2.indicator_links, name="schema_v2_indicator_links"),
+    path("v2/indicadores/<int:indicator_id>/vinculos/visualizar/", schema_v2.indicator_links_page, name="schema_v2_indicator_links_page"),
+    path("v2/riscos/<int:risk_id>/eventos/", schema_v2.risk_events, name="schema_v2_risk_events"),
+    path("v2/riscos/<int:risk_id>/eventos/visualizar/", schema_v2.risk_events_page, name="schema_v2_risk_events_page"),
+    path("v2/relatorios/", schema_v2.reports, name="schema_v2_reports"),
+    path("v2/relatorios/visualizar/", schema_v2.reports_page, name="schema_v2_reports_page"),
     path("", views.dashboard, name="dashboard"),
     path("planos/selecionar/", views.select_plan, name="select_plan"),
     path("pei/", views.pei_overview, name="pei_overview"),

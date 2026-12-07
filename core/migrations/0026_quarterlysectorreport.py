@@ -29,7 +29,7 @@ class Migration(migrations.Migration):
                 'ordering': ['-year', '-quarter', 'unit__name'],
                 'permissions': [('consolidate_quarterlysectorreport', 'Consolidar relatório trimestral do próprio setor')],
                 'default_permissions': ('view',),
-                'constraints': [models.UniqueConstraint(fields=('plan', 'unit', 'year', 'quarter'), name='unique_quarterly_sector_report'), models.CheckConstraint(condition=models.Q(('quarter__gte', 1), ('quarter__lte', 4)), name='valid_report_quarter')],
+                'constraints': [models.UniqueConstraint(fields=('plan', 'unit', 'year', 'quarter'), name='unique_quarterly_sector_report'), models.CheckConstraint(check=models.Q(('quarter__gte', 1), ('quarter__lte', 4)), name='valid_report_quarter')],
             },
         ),
     ]

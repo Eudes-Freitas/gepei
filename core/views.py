@@ -2043,7 +2043,8 @@ def action_plan_detail(request, action_id):
             activity_risk_formset = ActivityPlanningRiskFormSet(
                 request.POST, prefix="activity-risks",
             )
-            risks_valid = activity_risk_formset.is_valid()
+            has_risk_forms = "activity-risks-TOTAL_FORMS" in request.POST
+            risks_valid = not has_risk_forms or activity_risk_formset.is_valid()
             form = ActivityForm(request.POST, action_plan=action_plan)
             if form.is_valid():
                 current_total = action_plan.activities.aggregate(total=Sum("weight"))["total"] or Decimal("0")
@@ -2060,9 +2061,10 @@ def action_plan_detail(request, action_id):
                     activity.save()
                     rebalanced = _rebalance_activity_weights(action_plan, activity)
                     _sync_action_progress(action, action_plan)
-                    for risk_form in activity_risk_formset:
-                        if risk_form.cleaned_data and not risk_form.cleaned_data.get("DELETE"):
-                            _save_new_risk(request.user, risk_form, action, activity=activity)
+                    if has_risk_forms:
+                        for risk_form in activity_risk_formset:
+                            if risk_form.cleaned_data and not risk_form.cleaned_data.get("DELETE"):
+                                _save_new_risk(request.user, risk_form, action, activity=activity)
                 if rebalanced:
                     messages.success(request, "Atividade incluída. Os pesos anteriores foram redistribuídos para totalizar 100%.")
                 else:
@@ -2410,10 +2412,10 @@ def activity_follow_up(request, action_id, activity_id):
             _sync_action_progress(action, activity.action_plan)
             if not (activity.blocker_checked or activity.blockers.exists()):
                 messages.error(request, "Evidência atualizada. Para concluir a atividade, informe se houve impedimento.")
-                return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#impedimentos")
+                return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#evidencias")
             if not activity.risk_checked:
                 messages.error(request, "Evidência atualizada. Para concluir a atividade, informe se houve ou não ocorrência de risco.")
-                return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#riscos")
+                return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#evidencias")
             messages.success(request, "Evidência atualizada.")
             return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#evidencias")
     if operation == "edit_blocker" or blocker_id:
@@ -2528,16 +2530,14 @@ def activity_follow_up(request, action_id, activity_id):
         if activity.status == StrategicAction.Status.COMPLETED:
             messages.error(request, "A execução de uma atividade concluída não pode ser alterada.")
             return redirect(reverse("activity_follow_up", args=[action.id, activity.id]) + "#execucao")
-        if request.POST.get("progress-progress") == "100" and not (activity.blocker_checked or activity.blockers.exists()):
-            messages.error(request, "É obrigatório informar se houve impedimento antes de concluir a atividade.")
-            return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "?required_section=impedimentos#impedimentos")
-        if request.POST.get("progress-progress") == "100" and not activity.risk_checked:
-            messages.error(request, "É obrigatório informar se houve risco antes de concluir a atividade.")
-            return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "?required_section=riscos#riscos")
-        if request.POST.get("progress-progress") == "100" and _is_last_activity_without_plan_evidence(activity):
-            messages.error(request, "Para concluir o plano de ação, registre ao menos uma evidência com anexo em uma atividade.")
-            return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "?missing_attachment=1#execucao")
+        requires_completion_checks = _is_last_activity_without_plan_evidence(activity)
         progress_form = ActivityProgressForm(request.POST, instance=activity, prefix="progress")
+        if request.POST.get("progress-progress") == "100" and requires_completion_checks and not (activity.blocker_checked or activity.blockers.exists()):
+            progress_form.add_error("progress", "É obrigatório informar se houve impedimento antes de concluir a atividade.")
+        if request.POST.get("progress-progress") == "100" and requires_completion_checks and not activity.risk_checked:
+            progress_form.add_error("progress", "É obrigatório informar se houve risco antes de concluir a atividade.")
+        if request.POST.get("progress-progress") == "100" and _is_last_activity_without_plan_evidence(activity):
+            progress_form.add_error("progress", "Para concluir o plano de ação, registre ao menos uma evidência com anexo em uma atividade.")
         if progress_form.is_valid():
             progress_form.save()
             _sync_activity_status(activity)
@@ -2551,17 +2551,17 @@ def activity_follow_up(request, action_id, activity_id):
             evidence.activity = activity
             evidence.created_by = request.user
             evidence.save()
-            can_complete = (activity.blocker_checked or activity.blockers.exists()) and activity.risk_checked
+            can_complete = bool(evidence.attachment)
             activity.progress = Decimal("100" if can_complete else "99")
             activity.status = StrategicAction.Status.COMPLETED if can_complete else StrategicAction.Status.IN_PROGRESS
             activity.save(update_fields=["progress", "status"])
             _sync_action_progress(action, activity.action_plan)
             if not (activity.blocker_checked or activity.blockers.exists()):
                 messages.error(request, "Evidência registrada. Para concluir a atividade, informe se houve impedimento.")
-                return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#impedimentos")
+                return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#evidencias")
             if not activity.risk_checked:
                 messages.error(request, "Evidência registrada. Para concluir a atividade, informe se houve ou não ocorrência de risco.")
-                return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#riscos")
+                return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#evidencias")
             messages.success(request, "Evidência registrada. Atividade concluída com 100% de execução.")
             return redirect("activity_follow_up", action_id=action.id, activity_id=activity.id)
     elif operation == "add_blocker":
@@ -2800,11 +2800,11 @@ def _refresh_risk_status(risk):
         return
     acceptance = risk.acceptances.first()
     if acceptance:
-        risk.status = Risk.Status.NOT_MATERIALIZED
+        risk.status = Risk.Status.MONITORING
     elif risk.treatments.exists():
-        risk.status = Risk.Status.NOT_MATERIALIZED
+        risk.status = Risk.Status.IN_TREATMENT
     else:
-        risk.status = Risk.Status.NOT_MATERIALIZED
+        risk.status = Risk.Status.IDENTIFIED
 
 
 @login_required

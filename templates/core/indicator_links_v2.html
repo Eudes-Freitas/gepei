@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<main class="page-shell">
+  <h1>Vínculos do indicador {{ indicator_id }} — Schema V2</h1>
+  <section class="panel responsive-table">
+    <table>
+      <thead><tr><th>Tipo</th><th>Item de plano</th><th>Unidade</th></tr></thead>
+      <tbody>
+      {% for link in links %}
+        <tr><td>{{ link.link_kind }}</td><td>{% if link.plan_item %}{{ link.plan_item.title }}{% else %}—{% endif %}</td><td>{% if link.organizational_unit %}{{ link.organizational_unit.name }}{% else %}—{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="3">Nenhum vínculo consolidado.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </section>
+</main>
+{% endblock %}

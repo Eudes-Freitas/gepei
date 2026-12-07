@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -5,6 +6,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = "trocar-esta-chave-em-producao"
 DEBUG = True
 ALLOWED_HOSTS: list[str] = []
+# Ativação gradual das consultas consolidadas. Desligada por padrão.
+USE_CONSOLIDATED_SCHEMA = os.getenv("GEPEI_SCHEMA_V2", "0") == "1"
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -41,6 +44,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "core.context_processors.navigation_plans",
                 "core.context_processors.unit_read_permissions",
+                "core.context_processors.schema_v2",
             ],
         },
     },

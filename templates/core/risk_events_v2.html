@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<main class="page-shell">
+  <h1>Histórico do risco {{ risk_id }} — Schema V2</h1>
+  <section class="panel responsive-table">
+    <table>
+      <thead><tr><th>Tipo</th><th>Decisão</th><th>Probabilidade</th><th>Impacto</th><th>Registrado em</th></tr></thead>
+      <tbody>
+      {% for event in events %}
+        <tr><td>{{ event.event_type }}</td><td>{{ event.decision }}</td><td>{{ event.probability|default:"—" }}</td><td>{{ event.impact|default:"—" }}</td><td>{{ event.recorded_at }}</td></tr>
+      {% empty %}<tr><td colspan="5">Nenhum evento consolidado.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </section>
+</main>
+{% endblock %}

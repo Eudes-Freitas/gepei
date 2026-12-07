@@ -135,6 +135,34 @@ class StrategicAction(models.Model):
         return self.status == self.Status.IN_PROGRESS and ActionPlan.objects.filter(action_id=self.pk).exists()
 
 
+class PlanItem(models.Model):
+    """Estrutura consolidada de artefatos, ações, metas e fatores críticos."""
+
+    plan = models.ForeignKey(Plan, on_delete=models.CASCADE, related_name="items")
+    parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="children")
+    kind = models.CharField(max_length=30)
+    code = models.CharField(max_length=30, blank=True)
+    title = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    status = models.CharField(max_length=30, blank=True)
+    progress = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    coordinating_unit = models.ForeignKey(
+        "OrganizationalUnit", null=True, blank=True, on_delete=models.PROTECT, related_name="plan_items"
+    )
+    due_date = models.DateField(null=True, blank=True)
+    target_value = models.CharField(max_length=120, blank=True)
+    unit_of_measure = models.CharField(max_length=80, blank=True)
+    reference_period = models.CharField(max_length=120, blank=True)
+    funding_sources = models.TextField(blank=True)
+    source_model = models.CharField(max_length=50)
+    source_id = models.PositiveBigIntegerField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["source_model", "source_id"], name="unique_plan_item_source")]
+        indexes = [models.Index(fields=["plan", "kind"])]
+        db_table = "item_plano"
+
+
 class ActionPlan(models.Model):
     action = models.OneToOneField(StrategicAction, on_delete=models.CASCADE, related_name="action_plan")
     manager = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
@@ -212,6 +240,22 @@ class ActivityEvidence(models.Model):
     class Meta:
         ordering = ["-created_at", "-id"]
 
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        ActivityRecord.objects.get_or_create(
+            activity_id=self.activity_id,
+            record_type=ActivityRecord.RecordType.EVIDENCE,
+            title=self.title,
+            created_by_id=self.created_by_id,
+            defaults={
+                "description": self.description,
+                "evidence_type": self.evidence_type,
+                "reference": self.reference,
+                "url": self.url,
+                "attachment": self.attachment.name,
+            },
+        )
+
     def __str__(self):
         return self.title
 
@@ -253,6 +297,24 @@ class ActivityBlocker(models.Model):
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
+        ActivityRecord.objects.get_or_create(
+            activity_id=self.activity_id,
+            record_type=ActivityRecord.RecordType.BLOCKER,
+            title="Bloqueio",
+            description=self.description,
+            created_by_id=self.created_by_id,
+            defaults={
+                "status": self.status,
+                "expected_resolution_date": self.expected_resolution_date,
+                "resolution_note": self.resolution_note,
+                "resolution_owner_id": self.resolution_owner_id,
+                "external_owner_type": self.external_owner_type,
+                "blocked_on": self.blocked_on,
+            },
+        )
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
         activity = self.activity
         if activity.blockers.filter(status__in=[self.Status.OPEN, self.Status.IN_TREATMENT]).exists():
             activity.status = Activity.PAUSED
@@ -274,6 +336,50 @@ class ActivityBlocker(models.Model):
         if self.resolution_owner:
             return self.resolution_owner.get_full_name() or self.resolution_owner.username
         return "A definir"
+
+
+class ActivityRecord(models.Model):
+    """Registro unificado de evidência ou bloqueio associado a uma atividade.
+
+    A tabela antiga permanece durante a transição para permitir validação e
+    rollback da migração dos dados.
+    """
+
+    class RecordType(models.TextChoices):
+        EVIDENCE = "EVIDENCIA", "Evidência"
+        BLOCKER = "BLOQUEIO", "Bloqueio"
+
+    activity = models.ForeignKey(Activity, on_delete=models.CASCADE, related_name="records")
+    record_type = models.CharField(max_length=10, choices=RecordType.choices)
+    title = models.CharField(max_length=255, blank=True)
+    description = models.TextField(blank=True)
+    status = models.CharField(max_length=16, blank=True)
+    expected_resolution_date = models.DateField(null=True, blank=True)
+    resolution_note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="activity_records",
+    )
+    resolution_owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="assigned_activity_records",
+    )
+    external_owner_type = models.CharField(max_length=5, blank=True)
+    blocked_on = models.DateField(null=True, blank=True)
+    evidence_type = models.CharField(max_length=10, blank=True)
+    reference = models.CharField(max_length=255, blank=True)
+    url = models.URLField(blank=True)
+    attachment = models.FileField(upload_to="activity_records/%Y/%m/", blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["activity", "record_type"])]
+        db_table = "registro_atividade"
 
 
 class StrategicTarget(models.Model):
@@ -374,6 +480,24 @@ class Indicator(models.Model):
 
     def __str__(self):
         return f"{self.code} — {self.name}".strip(" —")
+
+
+class IndicatorLink(models.Model):
+    """Relação consolidada entre indicador, item de plano e unidade."""
+
+    indicator = models.ForeignKey(Indicator, on_delete=models.CASCADE, related_name="links")
+    plan_item = models.ForeignKey("PlanItem", null=True, blank=True, on_delete=models.CASCADE, related_name="indicator_links")
+    organizational_unit = models.ForeignKey(
+        OrganizationalUnit, null=True, blank=True, on_delete=models.PROTECT, related_name="indicator_links"
+    )
+    link_kind = models.CharField(max_length=30)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["indicator", "plan_item", "organizational_unit", "link_kind"],
+            name="unique_indicator_link",
+        )]
+        db_table = "vinculo_indicador"
 
 
 class IndicatorMeasurement(models.Model):
@@ -547,6 +671,9 @@ class SectorReport(models.Model):
 
 class Risk(models.Model):
     class Status(models.TextChoices):
+        IDENTIFIED = "IDENTIFICADO", "Identificado"
+        IN_TREATMENT = "EM_TRATAMENTO", "Em tratamento"
+        MONITORING = "MONITORAMENTO", "Em monitoramento"
         NOT_MATERIALIZED = "NAO_MATERIALIZADO", "Não materializado"
         MATERIALIZED = "MATERIALIZADO", "Materializado"
 
@@ -564,7 +691,7 @@ class Risk(models.Model):
     cause = models.TextField()
     probability = models.PositiveSmallIntegerField()
     impact = models.PositiveSmallIntegerField()
-    status = models.CharField(max_length=18, choices=Status.choices, default=Status.NOT_MATERIALIZED)
+    status = models.CharField(max_length=18, choices=Status.choices, default=Status.IDENTIFIED)
     treatment = models.CharField(max_length=20, blank=True)
     preventive_measure = models.TextField(blank=True)
     contingency_measure = models.TextField(blank=True)
@@ -611,6 +738,36 @@ class Risk(models.Model):
                 return f"Data provável: {self.expected_occurrence_date:%d/%m/%Y}"
             return ""
         return "Momento indeterminado"
+
+
+class RiskEvent(models.Model):
+    """Histórico unificado das avaliações e providências de um risco."""
+
+    risk = models.ForeignKey(Risk, on_delete=models.CASCADE, related_name="events")
+    event_type = models.CharField(max_length=30)
+    assessment_type = models.CharField(max_length=10, blank=True)
+    probability = models.PositiveSmallIntegerField(null=True, blank=True)
+    impact = models.PositiveSmallIntegerField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    decision = models.CharField(max_length=20, blank=True)
+    justification = models.TextField(blank=True)
+    due_date = models.DateField(null=True, blank=True)
+    preventive_measure = models.TextField(blank=True)
+    contingency_measure = models.TextField(blank=True)
+    occurred_on = models.DateField(null=True, blank=True)
+    description = models.TextField(blank=True)
+    actual_impact = models.TextField(blank=True)
+    actions_taken = models.TextField(blank=True)
+    evidence_reference = models.CharField(max_length=255, blank=True)
+    completion_summary = models.TextField(blank=True)
+    reevaluation_due_date = models.DateField(null=True, blank=True)
+    responsible = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="risk_events")
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="recorded_risk_events")
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-recorded_at", "-id"]
+        db_table = "evento_risco"
 
 
 class RiskAssessment(models.Model):
@@ -780,4 +937,36 @@ class QuarterlySectorReport(models.Model):
         ordering = ["-year", "-quarter", "unit__name"]
         default_permissions = ("view",)
         permissions = [("consolidate_quarterlysectorreport", "Consolidar relatório trimestral do próprio setor")]
-        constraints = [models.CheckConstraint(condition=models.Q(quarter__gte=1, quarter__lte=4), name="valid_report_quarter")]
+        constraints = [models.CheckConstraint(check=models.Q(quarter__gte=1, quarter__lte=4), name="valid_report_quarter")]
+
+
+class ConsolidatedReport(models.Model):
+    """Relatório consolidado para os formatos setorial e trimestral."""
+
+    report_type = models.CharField(max_length=30)
+    status = models.CharField(max_length=18, blank=True)
+    cycle = models.ForeignKey(ReportCycle, null=True, blank=True, on_delete=models.PROTECT, related_name="consolidated_reports")
+    plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="consolidated_reports")
+    unit = models.ForeignKey(OrganizationalUnit, on_delete=models.PROTECT, related_name="consolidated_reports")
+    prepared_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="prepared_consolidated_reports")
+    validator = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="validated_consolidated_reports")
+    consolidated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="consolidated_reports_created")
+    year = models.PositiveSmallIntegerField(null=True, blank=True)
+    quarter = models.PositiveSmallIntegerField(null=True, blank=True)
+    period = models.CharField(max_length=120, blank=True)
+    period_start = models.DateField(null=True, blank=True)
+    period_end = models.DateField(null=True, blank=True)
+    snapshot = models.JSONField(default=dict)
+    executive_summary = models.TextField(blank=True)
+    complements = models.TextField(blank=True)
+    next_steps = models.TextField(blank=True)
+    management_decision_needed = models.TextField(blank=True)
+    validator_comment = models.TextField(blank=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    validated_at = models.DateTimeField(null=True, blank=True)
+    consolidated_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "relatorio"
+        indexes = [models.Index(fields=["plan", "unit", "year", "quarter"])]

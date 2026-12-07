@@ -4,6 +4,11 @@ def navigation_plans(request):
     return {"navigation_plans": request.available_plans, "active_plan": request.active_plan}
 
 
+def schema_v2(request):
+    from django.conf import settings
+    return {"schema_v2_enabled": settings.USE_CONSOLIDATED_SCHEMA}
+
+
 def unit_read_permissions(request):
     from django.contrib.auth.context_processors import PermWrapper, PermLookupDict
     from .permissions import selected_unit_for_request, user_unit_ids

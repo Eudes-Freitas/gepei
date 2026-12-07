@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<main class="page-shell">
+  <h1>Itens de plano — Schema V2</h1>
+  <p>Estrutura consolidada de artefatos, ações, metas e fatores críticos.</p>
+  <section class="panel responsive-table">
+    <table>
+      <thead><tr><th>Plano</th><th>Tipo</th><th>Código</th><th>Título</th><th>Situação</th><th>Progresso</th></tr></thead>
+      <tbody>
+      {% for item in items %}
+        <tr><td>{{ item.plan_id }}</td><td>{{ item.kind }}</td><td>{{ item.code }}</td><td>{{ item.title }}</td><td>{{ item.status }}</td><td>{{ item.progress|default:"0" }}%</td></tr>
+      {% empty %}<tr><td colspan="6">Nenhum item consolidado.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </section>
+</main>
+{% endblock %}

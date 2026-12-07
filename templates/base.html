@@ -76,6 +76,7 @@
     </a>
     {% if user.is_authenticated %}
       <nav class="sidebar-nav" aria-label="Navegação principal">
+        {% if schema_v2_enabled %}<details class="nav-group"><summary>Schema V2</summary><div class="nav-links"><a href="{% url 'schema_v2_plan_items_page' %}">Itens de plano</a><a href="{% url 'schema_v2_reports_page' %}">Relatórios</a><a href="{% url 'schema_v2_status' %}">Status da migração</a></div></details>{% endif %}
         <details class="nav-group">
           <summary>Visão estratégica</summary>
           <div class="nav-links">

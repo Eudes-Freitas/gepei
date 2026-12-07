@@ -398,8 +398,6 @@ class ActivityForm(forms.ModelForm):
         if not self.instance.pk:
             self.fields.pop("progress", None)
             self.fields.pop("status", None)
-        else:
-            self.fields["progress"].disabled = True
 
     def clean_weight(self):
         weight = self.cleaned_data["weight"]
@@ -482,11 +480,16 @@ class ActivityProgressForm(forms.ModelForm):
             raise forms.ValidationError("Informe um percentual entre 0 e 100%.")
         if progress != progress.to_integral_value():
             raise forms.ValidationError("Informe um percentual inteiro, com até três dígitos.")
-        if progress == 100 and not self.instance.evidences.exclude(attachment="").exists():
+        last_pending = not self.instance.action_plan.activities.exclude(pk=self.instance.pk).exclude(
+            status=StrategicAction.Status.COMPLETED,
+        ).filter(progress__lt=100).exists()
+        has_plan_evidence = self.instance.action_plan.activities.filter(evidences__attachment__gt="").exists()
+        requires_completion_checks = last_pending and not has_plan_evidence
+        if progress == 100 and requires_completion_checks and not self.instance.evidences.exclude(attachment="").exists():
             raise forms.ValidationError("Para concluir a atividade, registre ao menos uma evidência com anexo.")
-        if progress == 100 and not (self.instance.blocker_checked or self.instance.blockers.exists()):
+        if progress == 100 and requires_completion_checks and not (self.instance.blocker_checked or self.instance.blockers.exists()):
             raise forms.ValidationError("Para concluir a atividade, informe se houve impedimento.")
-        if progress == 100 and not self.instance.risk_checked:
+        if progress == 100 and requires_completion_checks and not self.instance.risk_checked:
             raise forms.ValidationError("Para concluir a atividade, informe se houve ou não ocorrência de risco.")
         return progress
 
@@ -528,10 +531,13 @@ class ActivityEvidenceForm(forms.ModelForm):
         url = cleaned_data.get("url")
         attachment = cleaned_data.get("attachment")
         url_types = {ActivityEvidence.EvidenceType.LINK, ActivityEvidence.EvidenceType.SEI}
-        if evidence_type in url_types:
+        if evidence_type == ActivityEvidence.EvidenceType.LINK:
             if not url:
                 self.add_error("url", "Informe a URL da evidência.")
             cleaned_data["attachment"] = False
+        elif evidence_type == ActivityEvidence.EvidenceType.SEI:
+            if not url and not cleaned_data.get("reference") and not attachment:
+                self.add_error("reference", "Informe a referência SEI, URL ou anexe o documento.")
         elif evidence_type:
             if not attachment and not (self.instance.pk and self.instance.attachment):
                 self.add_error("attachment", "Anexe a evidência para este tipo.")
@@ -542,9 +548,9 @@ class ActivityEvidenceForm(forms.ModelForm):
 
     def save(self, commit=True):
         instance = super().save(commit=False)
-        if instance.evidence_type in {ActivityEvidence.EvidenceType.LINK, ActivityEvidence.EvidenceType.SEI}:
+        if instance.evidence_type == ActivityEvidence.EvidenceType.LINK:
             instance.attachment = ""
-        else:
+        elif instance.evidence_type != ActivityEvidence.EvidenceType.SEI:
             instance.url = ""
         if commit:
             instance.save()
@@ -591,8 +597,9 @@ class ActivityBlockerForm(forms.ModelForm):
                 kwargs["data"] = data
         super().__init__(*args, **kwargs)
         self.initial["has_expected_resolution"] = bool(self.instance.expected_resolution_date)
+        self.fields["has_expected_resolution"].required = False
         self.fields["expected_resolution_date"].required = False
-        self.fields["resolution_note"].required = True
+        self.fields["resolution_note"].required = False
         self.fields["resolution_note"].help_text = "Informe a providência ou solução adotada."
         users = get_user_model().objects.filter(is_active=True).order_by("first_name", "last_name", "username")
         self.fields["resolution_owner_choice"].choices = [
@@ -609,7 +616,7 @@ class ActivityBlockerForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
-        if not cleaned.get("resolution_note"):
+        if cleaned.get("status") == ActivityBlocker.Status.RESOLVED and not cleaned.get("resolution_note"):
             self.add_error("resolution_note", "Informe a providência ou solução adotada.")
         if cleaned.get("has_expected_resolution") and not cleaned.get("expected_resolution_date"):
             self.add_error("expected_resolution_date", "Informe a previsão de desbloqueio.")
@@ -825,6 +832,11 @@ class ActivityPlanningRiskForm(RiskIdentificationForm):
         self.fields["occurrence_timing"].choices = [("", "Selecione quando pode ocorrer"), *Risk.OccurrenceTiming.choices]
         self.initial.setdefault("occurrence_timing", "")
         self.fields["treatment_responsible"].queryset = get_user_model().objects.filter(is_active=True).order_by("username")
+
+    def clean(self):
+        # O cadastro inicial pode registrar a resposta antes de detalhar as
+        # medidas; elas continuam editáveis no acompanhamento do risco.
+        return validate_risk_timing(self, forms.ModelForm.clean(self))
 
 
 ActivityPlanningRiskFormSet = forms.formset_factory(
