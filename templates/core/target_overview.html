@@ -16,8 +16,14 @@
   {% include "core/_results_tabs.html" %}
 {% if selected_target %}<p class="form-hint">Exibindo somente a meta selecionada. <a href="{% url 'target_overview' %}{% if selected_plan %}?plan={{ selected_plan }}{% endif %}">Ver todas as metas</a></p>{% endif %}
   <form class="dashboard-filters" method="get" aria-label="Filtros das metas">
+    <label class="filter-wide">Buscar indicador, código ou meta
+      <input type="search" name="q" value="{{ selected_query }}" placeholder="Digite parte do nome, código ou meta">
+    </label>
     <label>Ano
       <select name="year"><option value="">Todos os anos</option>{% for year in available_years %}<option value="{{ year }}" {% if selected_year == year|stringformat:"s" %}selected{% endif %}>{{ year }}</option>{% endfor %}</select>
+    </label>
+    <label>Período
+      <select name="quarter"><option value="">Ano completo</option><option value="1" {% if selected_quarter == "1" %}selected{% endif %}>1º trimestre</option><option value="2" {% if selected_quarter == "2" %}selected{% endif %}>2º trimestre</option><option value="3" {% if selected_quarter == "3" %}selected{% endif %}>3º trimestre</option><option value="4" {% if selected_quarter == "4" %}selected{% endif %}>4º trimestre</option></select>
     </label>
     <label>Plano
       <select name="plan">{% for available_plan in plans %}<option value="{{ available_plan.id }}" {% if selected_plan == available_plan.id|stringformat:"s" %}selected{% endif %}>{{ available_plan.acronym }} · {{ available_plan.name }}</option>{% endfor %}</select>

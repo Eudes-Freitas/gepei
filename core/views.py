@@ -486,6 +486,7 @@ def dashboard(request):
     selected_plan = request.GET.get("plan", "")
     selected_unit = selected_unit_for_request(request)
     selected_status = request.GET.get("status", "")
+    selected_level = request.GET.get("risk_level", "")
     selected_year = _selected_results_year(request)
     selected_quarter = _selected_results_quarter(request)
     if selected_plan.isdigit():
@@ -971,6 +972,7 @@ def _indicator_overview_context(request):
     selected_unit = selected_unit_for_request(request)
     selected_objective = request.GET.get("objective", "")
     selected_indicator = request.GET.get("indicator", "")
+    selected_query = request.GET.get("q", "").strip()
     selected_status = _selected_result_status(request, "indicator")
     selected_year = _selected_results_year(request)
     selected_quarter = _selected_results_quarter(request)
@@ -998,6 +1000,8 @@ def _indicator_overview_context(request):
             ).distinct()
         if selected_objective.isdigit():
             indicators = indicators.filter(artifacts__id=selected_objective)
+        if selected_query:
+            indicators = indicators.filter(Q(code__icontains=selected_query) | Q(name__icontains=selected_query) | Q(targets__code__icontains=selected_query) | Q(targets__description__icontains=selected_query)).distinct()
 
     indicator_options = indicators.order_by("code", "name")
     if request.GET.get("target", "").isdigit():
@@ -1027,6 +1031,7 @@ def _indicator_overview_context(request):
             "selected_objective": selected_objective,
             "selected_indicator_status": selected_status,
             "selected_indicator": selected_indicator,
+            "selected_query": selected_query,
             "indicator_options": indicator_options,
             "indicator_rows": indicator_rows,
             "indicator_count": sum(signal_counts.values()),
@@ -1043,6 +1048,7 @@ def _target_overview_context(request):
     selected_quarter = _selected_results_quarter(request)
     selected_objective = request.GET.get("objective", "")
     selected_indicator = request.GET.get("indicator", "")
+    selected_query = request.GET.get("q", "").strip()
     plan = plans.filter(pk=selected_plan).first() if selected_plan.isdigit() else plans.first()
 
     targets = StrategicTarget.objects.none()
@@ -1062,6 +1068,8 @@ def _target_overview_context(request):
             ).distinct()
         if selected_objective.isdigit():
             targets = targets.filter(artifact_id=selected_objective)
+        if selected_query:
+            targets = targets.filter(Q(code__icontains=selected_query) | Q(description__icontains=selected_query)).distinct()
 
     target_options = targets.order_by("code", "description")
     editable_targets = targets.filter(pk__in=[target.pk for target in targets if _can_write_target(request.user, target)])
@@ -1182,6 +1190,7 @@ def _target_overview_context(request):
             "selected_target_status": selected_status,
             "selected_unit": selected_unit_for_request(request),
             "selected_target": request.GET.get("target", ""),
+            "selected_query": selected_query,
     }
 
 
@@ -1879,6 +1888,12 @@ def risk_overview(request):
         risks = [risk for risk in risks if risk.level >= 15]
     else:
         risks = list(risks)
+    if selected_level == "alto":
+        risks = [risk for risk in risks if risk.level >= 10]
+    elif selected_level == "medio":
+        risks = [risk for risk in risks if 5 <= risk.level < 10]
+    elif selected_level == "baixo":
+        risks = [risk for risk in risks if risk.level < 5]
 
     risks.sort(key=lambda risk: (risk.action.artifact.code, risk.action.code, risk.title))
     writable_action_ids = set(scope_actions(StrategicAction.objects.all(), request.user).values_list("id", flat=True))
@@ -1897,10 +1912,15 @@ def risk_overview(request):
             "can_add_risk": can_add_risk,
             "plans": plans,
             "units": units,
-            "risk_status_choices": Risk.Status.choices,
+            "risk_status_choices": [
+                (Risk.Status.NOT_MATERIALIZED, "Não materializado"),
+                (Risk.Status.MATERIALIZED, "Materializado"),
+                (Risk.Status.IN_TREATMENT, "Em tratamento"),
+            ],
             "selected_plan": selected_plan,
             "selected_unit": selected_unit,
             "selected_status": selected_status,
+            "selected_level": selected_level,
             "critical_count": sum(risk.level >= 15 for risk in risks),
             "materialized_count": sum(risk.status == Risk.Status.MATERIALIZED for risk in risks),
             "not_materialized_count": sum(risk.status == Risk.Status.NOT_MATERIALIZED for risk in risks),
@@ -2219,7 +2239,12 @@ def profile_edit(request):
         update_session_auth_hash(request, user)
         messages.success(request, "Seus dados foram atualizados.")
         return redirect("profile_edit")
-    return render(request, "core/profile_form.html", {"form": form})
+    return render(request, "core/profile_form.html", {"form": form, "profile_user": request.user})
+
+
+@login_required
+def support(request):
+    return render(request, "core/support.html")
 
 
 @login_required

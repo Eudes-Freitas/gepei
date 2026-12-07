@@ -6,6 +6,12 @@
     <p class="eyebrow">Minha conta</p>
     <h1>Meus dados</h1>
     <p class="form-hint">Altere seu nome, e-mail ou senha.</p>
+    <dl class="definition-grid">
+      <div><dt>Nome</dt><dd>{{ profile_user.get_full_name|default:profile_user.username }}</dd></div>
+      <div><dt>Órgão</dt><dd>{{ profile_user.profile.unit.organization.name|default:"Não informado" }}</dd></div>
+      <div><dt>Setor</dt><dd>{{ profile_user.profile.unit.name|default:"Não informado" }}</dd></div>
+      <div><dt>Grupo</dt><dd>{{ profile_user.groups.first.name|default:"Não informado" }}</dd></div>
+    </dl>
     <form method="post" class="activity-form" autocomplete="off">{% csrf_token %}
       {% for field in form %}
         <div class="form-field">

@@ -12,6 +12,9 @@
 
   {% include "core/_results_status_legend.html" %}
   <form class="dashboard-filters results-filters" method="get" action="{% if perms.core.view_indicator %}{% url 'indicator_overview' %}{% else %}{% url 'target_overview' %}{% endif %}" aria-label="Filtros dos indicadores">
+    <label class="filter-wide">Buscar indicador, código ou meta
+      <input type="search" name="q" value="{{ selected_query }}" placeholder="Digite parte do nome, código ou meta">
+    </label>
     <label>Ano
       <select name="year" onchange="if(!this.value) this.form.elements.quarter.value=''; if(this.form.elements.indicator) this.form.elements.indicator.value='';"><option value="">Todos os anos</option>{% for year in available_years %}<option value="{{ year }}" {% if selected_year == year|stringformat:"s" %}selected{% endif %}>{{ year }}</option>{% endfor %}</select>
     </label>
