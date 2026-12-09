@@ -5,6 +5,7 @@
     <span class="objective-counts">{{ objective.target_count }} meta{{ objective.target_count|pluralize:"s" }} · {{ objective.indicator_count }} indicador{{ objective.indicator_count|pluralize:"es" }} · {{ objective.action_count }} {% if objective.action_count == 1 %}ação{% else %}ações{% endif %} · {{ objective.factors|length }} fator{{ objective.factors|length|pluralize:"es" }} crítico{{ objective.factors|length|pluralize:"s" }}</span>
   </summary>
   <div class="objective-content">
+    {% if objective.responsible_units %}<p class="objective-responsible-units"><strong>Setores responsáveis:</strong> {{ objective.responsible_units|join:", " }}</p>{% endif %}
     <div class="objective-toolbar"><a href="{% url 'indicator_overview' %}?plan={{ objective.artifact.plan_id }}&amp;objective={{ objective.artifact.id }}{% if selected_unit %}&amp;unit={{ selected_unit }}{% endif %}">Ver metas e indicadores deste objetivo →</a></div>
     {% for project in objective.projects %}
       <section class="strategy-project">

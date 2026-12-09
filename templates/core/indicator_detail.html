@@ -28,7 +28,7 @@
         {% endif %}
       </article>{% endif %}
       <article class="panel indicator-definition indicator-facts" id="ficha-indicador-{{ indicator.pk }}" data-collapsible-facts>
-        <div class="panel-heading"><div><p class="eyebrow">Definição</p><h2>Ficha do indicador</h2></div><div class="panel-heading-actions">{% if definition_form %}<button class="button button-secondary" type="button" data-edit-indicator>Editar</button>{% endif %}<button class="button button-secondary" type="button" data-toggle-definition aria-expanded="true" aria-controls="indicator-definition-content">Recolher</button></div></div>
+        <div class="panel-heading disclosure-blue-heading"><div><p class="eyebrow">Definição</p><h2>Ficha do indicador</h2></div><div class="panel-heading-actions">{% if definition_form %}<button class="button button-secondary" type="button" data-edit-indicator>Editar</button>{% endif %}<button class="button button-secondary" type="button" data-toggle-definition aria-expanded="true" aria-controls="indicator-definition-content">Recolher</button></div></div>
         <dl class="definition-grid" id="indicator-definition-content" data-facts-content>
           <div><dt>Tipo</dt><dd>{{ indicator.get_indicator_type_display|default:"A definir" }}</dd></div>
           <div><dt>Fórmula</dt><dd>{{ indicator.formula|default:"A definir" }}</dd></div>
@@ -37,10 +37,11 @@
           <div><dt>Linha de base</dt><dd>{{ baseline|default:"A definir" }}</dd></div>
           {% with last=signal.measurement %}
           <div><dt>Responsável pela aferição</dt><dd>{% if last %}{{ last.responsible_name }}{% else %}A definir{% endif %}</dd></div>
-          <div><dt>Setor responsável</dt><dd>{% if last.responsible_unit_label %}{{ last.responsible_unit_label }}{% else %}{{ indicator.responsible_unit.acronym|default:indicator.responsible_unit.name|default:"A definir" }}{% endif %}</dd></div>
           {% endwith %}
           <div><dt>Sentido esperado</dt><dd>{{ indicator.measurement_direction_label }}</dd></div>
+          <div><dt>Setor responsável</dt><dd>{% if signal.measurement.responsible_unit_label %}{{ signal.measurement.responsible_unit_label }}{% else %}{{ indicator.responsible_unit.acronym|default:indicator.responsible_unit.name|default:"A definir" }}{% endif %}</dd></div>
         </dl>
+        {% include "core/_indicator_reference.html" with reference=indicator.reference_parameters %}
         {% if definition_form %}
         <form class="activity-form" data-inline-indicator-form action="{% url 'indicator_detail' indicator.pk %}" method="post" hidden>
           {% csrf_token %}<input type="hidden" name="operation" value="edit_definition"><input type="hidden" name="inline" value="1">
@@ -77,7 +78,7 @@
 
 
       <article class="panel">
-        <div class="panel-heading"><div><p class="eyebrow">Série histórica</p><h2>Aferições registradas</h2></div><div class="panel-heading-actions"><span class="chip chip-neutral">{{ indicator.measurements.all|length }} registro{{ indicator.measurements.all|length|pluralize:"s" }}</span>{% if can_add_measurement %}<button class="button button-primary" type="button" data-open-measurement-form>Nova aferição</button>{% endif %}</div></div>
+        <div class="panel-heading"><div><p class="eyebrow">Série histórica</p><h2>Aferições registradas</h2></div><div class="panel-heading-actions"><span class="chip chip-neutral">{{ indicator.measurements.all|length }} registro{{ indicator.measurements.all|length|pluralize:"s" }}</span>{% if can_add_measurement %}<button class="button button-primary" type="button" data-open-measurement-form>Aferir meta</button>{% endif %}</div></div>
         {% if not can_view_measurements %}<div class="empty-state" role="alert"><strong>Sem permissão.</strong><span>Você não tem permissão para visualizar as aferições deste indicador.</span></div>
         {% elif indicator.measurements.all %}
           <div class="responsive-table"><table class="measurement-history-table">
@@ -94,13 +95,13 @@
               <td>{% include "core/_measurement_actions.html" %}</td>
             </tr>{% endfor %}</tbody>
           </table></div>
-        {% else %}<div class="empty-state"><strong>Nenhuma aferição registrada.</strong><span>Use o botão “Nova aferição” para iniciar a série histórica.</span></div>{% endif %}
+        {% else %}<div class="empty-state"><strong>Nenhuma aferição registrada.</strong><span>Use o botão “Aferir meta” para iniciar a série histórica.</span></div>{% endif %}
       </article>
     </div>
   </section>
 
-  {% if can_add_measurement or can_edit_measurement %}<dialog closedby="none" class="panel activity-form-panel indicator-measurement-panel" aria-labelledby="measurement-form-title" {% if measurement_form.errors or editing_measurement %}data-open-on-load{% endif %}>
-    <div class="dialog-heading"><div><p class="eyebrow">{% if editing_measurement %}Editar aferição{% else %}Nova aferição{% endif %}</p><h2 id="measurement-form-title">{% if editing_measurement %}Alterar aferição de {{ editing_measurement.reference_period }}{% else %}Registrar resultado do período{% endif %}</h2></div><button class="icon-button dialog-close" type="button" data-close-measurement-form aria-label="Fechar">×</button></div>
+  {% if can_add_measurement or can_edit_measurement %}<dialog closedby="none" class="panel activity-form-panel indicator-measurement-panel" aria-labelledby="measurement-form-title" {% if measurement_form.errors or editing_measurement or request.GET.aferir %}data-open-on-load{% endif %}>
+    <div class="dialog-heading"><div><p class="eyebrow">{% if editing_measurement %}Editar aferição{% else %}Aferir meta{% endif %}</p><h2 id="measurement-form-title">{% if editing_measurement %}Alterar aferição de {{ editing_measurement.reference_period }}{% else %}Registrar resultado do período{% endif %}</h2></div><button class="icon-button dialog-close" type="button" data-close-measurement-form aria-label="Fechar">×</button></div>
     <form method="post" enctype="multipart/form-data" class="activity-form">
       {% csrf_token %}
       {% if editing_measurement %}<input type="hidden" name="measurement_id" value="{{ editing_measurement.id }}">{% endif %}

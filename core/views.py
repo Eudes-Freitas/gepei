@@ -3,7 +3,7 @@ from calendar import monthrange
 import unicodedata
 import re
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation, ROUND_DOWN
+from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_DOWN
 from difflib import SequenceMatcher
 from functools import cache
 
@@ -135,6 +135,31 @@ def _period_target(indicator, baseline_value, baseline_date, period_end, target=
     return expected.quantize(Decimal("0.01"))
 
 
+def _remaining_period_target(indicator, measurements, current, annual_target, year="", quarter=""):
+    """Redistribui o saldo da meta entre o período atual e os períodos restantes."""
+    if not year or annual_target is None or indicator.direction != Indicator.Direction.HIGHER_IS_BETTER:
+        return None
+    try:
+        selected_year = int(year)
+        selected_quarter = int(quarter) if quarter else None
+    except (TypeError, ValueError):
+        return None
+    plan_end = _plan_end_date(indicator)
+    if not plan_end:
+        return None
+    if selected_quarter:
+        current_index = selected_year * 4 + selected_quarter
+        end_index = plan_end.year * 4 + ((plan_end.month - 1) // 3 + 1)
+        remaining = max(1, end_index - current_index + 1)
+        before = [item for item in measurements if item.period_end and (item.period_end.year * 4 + item.quarter) < current_index]
+    else:
+        current_index = selected_year
+        remaining = max(1, plan_end.year - selected_year + 1)
+        before = [item for item in measurements if item.period_end and item.period_end.year < selected_year]
+    achieved = sum((_decimal_from_measurement(item.measured_value) or Decimal("0") for item in before), Decimal("0"))
+    return max(Decimal("0"), annual_target - achieved) / Decimal(remaining)
+
+
 def _final_progress(indicator, measurement, target=None):
     """Percentual do caminho já percorrido da linha de base até a meta final do plano."""
     if measurement is None:
@@ -214,11 +239,27 @@ def _indicator_signal(indicator, target=None, year="", evaluation_date=None, qua
         return {"code": "gray", "label": "Não aferido", "achievement": None, "measurement": None}
     measured = _decimal_from_measurement(latest.measured_value)
     expected = latest.expected_value
-    if target is not None:
+    if target is not None and not year:
         target_expected = _period_target(indicator, latest.baseline_value, latest.baseline_date, latest.period_end, target=target)
         if target_expected is not None or len(indicator.targets.all()) > 1:
             expected = target_expected
-    if indicator.reference_parameters and latest.baseline_date == date(2024, 12, 31) and measured is not None:
+    if year:
+        annual_target = _decimal_from_measurement(target.target_value) if target is not None else _final_target_value(indicator)
+        adjusted_expected = _remaining_period_target(indicator, measurements, latest, annual_target, year, quarter)
+        if adjusted_expected is not None:
+            expected = adjusted_expected
+    if expected is not None and not (indicator.measurement_unit or "").strip().startswith("%"):
+        expected = expected.to_integral_value(rounding=ROUND_CEILING)
+    if indicator.direction == Indicator.Direction.LOWER_IS_BETTER:
+        if expected is not None:
+            expected = abs(expected)
+        if measured is not None:
+            measured = abs(measured)
+    if year:
+        # Em um recorte temporal, a aferição deve ser comparada à meta
+        # registrada para o próprio período, sem recalcular uma trajetória.
+        pace = None
+    elif indicator.reference_parameters and measured is not None:
         from .indicator_reference import document_pace
         when = evaluation_date or date(int(year) if year else max(map(int, indicator.reference_parameters["projections"])), 12, 31)
         pace = document_pace(indicator, latest, measurements, when, aggregate=not year and evaluation_date is None)
@@ -394,8 +435,8 @@ def _target_achievement_chart(execution):
     total = round(sum(values) / len(values), 1) if values else None
     palette = ["#1769aa", "#16834a", "#7357c9", "#e5a11b", "#0b8994", "#c55783"]
     pie_points = [
-        {**point, "y": point["y"] / len(values), "achievement": point["raw"], "color": palette[index % len(palette)]}
-        for index, point in enumerate(points) if point["y"] is not None
+        {**point, "y": point["y"] / len(values), "achievement": point["raw"], "color": SIGNAL_STYLE[_achievement_code(point["raw"])][1]}
+        for point in points if point["y"] is not None
     ] if values else []
     if values:
         remaining = max(0, 100 - sum(point["y"] for point in pie_points))
@@ -460,6 +501,7 @@ def _dashboard_target_summary(user, dash_plans, base_filters, unit_id):
         "indicator_total": len(indicator_signal),
         "results_query": urlencode(base_filters),
         "target_attention_count": sum(target_counts[code] for code in ("yellow", "orange", "red")),
+        "target_below_count": sum(target_counts[code] for code in ("orange", "red")),
         "target_total": len(targets),
         "target_counts": target_counts,
         "target_green_pct": _percent(target_counts["green"], target_measured),
@@ -707,7 +749,7 @@ def pei_overview(request):
         unit_id = int(unit)
         actions = [
             item for item in actions
-            if item.coordinating_unit_id == unit_id
+            if item.coordinating_unit_id == unit_id or unit_id in {unit.pk for unit in item.participating_units.all()}
         ]
     if status in StrategicAction.Status.values:
         actions = [item for item in actions if item.status == status]
@@ -769,6 +811,7 @@ def pei_overview(request):
             "projects": projects,
             "direct_actions": direct_actions,
             "factors": factors,
+            "responsible_units": sorted({unit.acronym or unit.name for indicator in objective.indicators.all() for unit in indicator.responsible_units.all()} | ({objective.indicators.first().responsible_unit.acronym} if objective.indicators.exists() and objective.indicators.first().responsible_unit else set())),
             "target_count": len(objective.targets.all()),
             "indicator_count": len(objective.indicators.all()),
             "action_count": action_count,
@@ -918,6 +961,13 @@ def _results_overview(request):
         row["targets"] = [visible_targets[item.id] for item in row["indicator"].targets.all() if item.id in visible_targets]
         linked_ids.update(item.id for item in row["targets"])
         row["measurements"] = _results_measurements(row["indicator"], selected_year, selected_quarter) if can_measure else []
+        row["measurement_form"] = None
+        if row["indicator"].can_write and request.user.has_perm("core.add_indicatormeasurement"):
+            row["measurement_form"] = IndicatorMeasurementForm(
+                initial={"measured_by": request.user.pk},
+                indicator=row["indicator"],
+                activities=_activities_for_targets(row["indicator"].targets.all(), request.user),
+            )
         row["contributing_activities"] = []
         if can_measure and request.user.has_perm("core.view_activity"):
             activity_map = {}
@@ -1211,6 +1261,8 @@ def _measurement_chart(indicator, year="", quarter=""):
         value = _decimal_from_measurement(measurement.measured_value)
         if value is None:
             continue
+        if indicator.direction == Indicator.Direction.LOWER_IS_BETTER:
+            value = abs(value)
         when = measurement.period_end
         if when is None:
             try:
@@ -1223,7 +1275,7 @@ def _measurement_chart(indicator, year="", quarter=""):
                 "order": measurement.recorded_at,
                 "value": float(value),
                 "text": measurement.measured_value,
-                "expected": measurement.expected_value,
+                "expected": abs(measurement.expected_value) if measurement.expected_value is not None and indicator.direction == Indicator.Direction.LOWER_IS_BETTER else measurement.expected_value,
                 "label": when.strftime("%d/%m/%Y"),
                 "description": measurement.description or measurement.reference_period,
                 "responsible": measurement.responsible_name or "Responsável não informado",
@@ -1330,6 +1382,8 @@ def _save_indicator_measurement(form, indicator, user):
     measurement.expected_value = _period_target(
         indicator, measurement.baseline_value, measurement.baseline_date, measurement.quarter_end
     )
+    if measurement.expected_value is not None and not (indicator.measurement_unit or "").strip().startswith("%"):
+        measurement.expected_value = measurement.expected_value.to_integral_value(rounding=ROUND_CEILING)
     measurement.save()
     form.save_m2m()
 
@@ -1398,22 +1452,26 @@ def indicator_detail(request, indicator_id):
             editing = get_object_or_404(indicator.measurements.all(), pk=request.POST["measurement_id"])
         else:
             _require_permission(request.user, "add_indicatormeasurement")
-        form = IndicatorMeasurementForm(request.POST, request.FILES, instance=editing, activities=measurement_activities)
+        form = IndicatorMeasurementForm(request.POST, request.FILES, instance=editing, indicator=indicator, activities=measurement_activities)
         if form.is_valid():
             _save_indicator_measurement(form, indicator, request.user)
             if editing is None:
                 messages.success(request, "Aferição registrada e semáforo atualizado.")
             else:
                 messages.success(request, "Aferição atualizada e semáforo recalculado.")
+            return_to = request.POST.get("return_to", "")
+            if return_to.startswith("/"):
+                return redirect(return_to)
             return redirect("indicator_detail", indicator_id=indicator.id)
         if editing is not None:
             editing_measurement = editing
     elif request.GET.get("editar", "").isdigit() and can_edit_measurement:
         editing_measurement = get_object_or_404(indicator.measurements.all(), pk=request.GET["editar"])
-        form = IndicatorMeasurementForm(instance=editing_measurement, activities=measurement_activities)
+        form = IndicatorMeasurementForm(instance=editing_measurement, indicator=indicator, activities=measurement_activities)
     if form is None:
         form = IndicatorMeasurementForm(
             initial={"baseline_date": indicator.reference_parameters.get("baseline_date"), "measured_by": request.user.pk},
+            indicator=indicator,
             activities=measurement_activities,
         )
     signal = _indicator_signal(indicator)
@@ -1715,6 +1773,7 @@ def action_plan_list(request):
     selected_plan = request.GET.get("plan", "")
     selected_unit = selected_unit_for_request(request)
     selected_status = request.GET.get("status", "")
+    selected_level = request.GET.get("level", "")
     if selected_plan.isdigit():
         actions = actions.filter(artifact__plan_id=selected_plan)
     if selected_unit.isdigit():
@@ -1875,6 +1934,7 @@ def risk_overview(request):
     selected_plan = request.GET.get("plan", "")
     selected_unit = selected_unit_for_request(request)
     selected_status = request.GET.get("status", "")
+    selected_level = request.GET.get("level", "")
     if selected_plan.isdigit():
         risks = risks.filter(action__artifact__plan_id=selected_plan)
     if selected_unit.isdigit():
@@ -2720,6 +2780,7 @@ def activity_follow_up(request, action_id, activity_id):
                     request.POST if bound else None, request.FILES if bound else None,
                     prefix=f"measurement-{target.pk}-{indicator.pk}",
                     initial={"measured_by": request.user.pk, "activities": [activity.pk]},
+                    indicator=indicator,
                     activities=eligible_activities,
                 )
                 if bound and form.is_valid():

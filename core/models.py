@@ -937,7 +937,12 @@ class QuarterlySectorReport(models.Model):
         ordering = ["-year", "-quarter", "unit__name"]
         default_permissions = ("view",)
         permissions = [("consolidate_quarterlysectorreport", "Consolidar relatório trimestral do próprio setor")]
-        constraints = [models.CheckConstraint(check=models.Q(quarter__gte=1, quarter__lte=4), name="valid_report_quarter")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(quarter__gte=1, quarter__lte=4),
+                name="valid_report_quarter",
+            )
+        ]
 
 
 class ConsolidatedReport(models.Model):

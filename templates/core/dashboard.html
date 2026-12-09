@@ -82,7 +82,8 @@
         <a class="dx-stat" href="{% url 'target_overview' %}?{{ results_query }}"><span>Metas cadastradas</span><b>{{ target_total }}</b></a>
         {% if can_indicators %}
         <a class="dx-stat dx-stat-green" href="{% url 'target_overview' %}?{{ results_query }}&amp;status=green"><span>Meta alcançada</span><b>{{ target_green_pct }}%</b></a>
-        <a class="dx-stat dx-stat-red" href="{% url 'target_overview' %}?{{ results_query }}&amp;status=attention"><span>Abaixo da meta</span><b>{{ target_attention_count }}</b></a>
+        <a class="dx-stat dx-stat-yellow" href="{% url 'target_overview' %}?{{ results_query }}&amp;status=yellow"><span>Próximo da meta</span><b>{{ target_counts.yellow }}</b></a>
+        <a class="dx-stat dx-stat-red" href="{% url 'target_overview' %}?{{ results_query }}&amp;status=attention"><span>Abaixo da meta</span><b>{{ target_below_count }}</b></a>
         <a class="dx-stat dx-stat-gray" href="{% url 'target_overview' %}?{{ results_query }}&amp;status=unmeasured"><span>Sem indicador aferido</span><b>{{ target_counts.gray|add:target_counts.none }}</b></a>
         {% endif %}
       </div>

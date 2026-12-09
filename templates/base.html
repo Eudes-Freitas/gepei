@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}GEPEI{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'css/gepei.css' %}?v=20261201-colunas-metas">
+  <script>try { if (localStorage.getItem('gepei:theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (error) {}</script>
   <script>
     document.addEventListener('DOMContentLoaded', function () {
       document.querySelectorAll('input[required], select[required], textarea[required]').forEach(function (field) {
@@ -76,40 +77,40 @@
     </a>
     {% if user.is_authenticated %}
       <nav class="sidebar-nav" aria-label="Navegação principal">
-        {% if schema_v2_enabled %}<details class="nav-group"><summary>Schema V2</summary><div class="nav-links"><a href="{% url 'schema_v2_plan_items_page' %}">Itens de plano</a><a href="{% url 'schema_v2_reports_page' %}">Relatórios</a><a href="{% url 'schema_v2_status' %}">Status da migração</a></div></details>{% endif %}
-        <details class="nav-group">
-          <summary>Visão estratégica</summary>
+        {% if schema_v2_enabled %}<div class="nav-group"><div class="nav-group-title">Schema V2</div><div class="nav-links"><a href="{% url 'schema_v2_plan_items_page' %}">Itens de plano</a><a href="{% url 'schema_v2_reports_page' %}">Relatórios</a><a href="{% url 'schema_v2_status' %}">Status da migração</a></div></div>{% endif %}
+        <div class="nav-group">
+          <div class="nav-group-title">Visão estratégica</div>
           <div class="nav-links">
             <a href="{% url 'dashboard' %}" {% if request.path == '/' %}aria-current="page"{% endif %}>Painel executivo</a>
             {% if perms.core.view_plan %}<a href="{% url 'pei_overview' %}" {% if '/pei/' in request.path %}aria-current="page"{% endif %}>Planos</a>{% endif %}
           </div>
-        </details>
+        </div>
         {% if perms.core.view_actionplan %}
-        <details class="nav-group">
-          <summary>Implementação</summary>
+        <div class="nav-group">
+          <div class="nav-group-title">Implementação</div>
           <div class="nav-links">
             <a href="{% url 'action_plan_list' %}?view=list" {% if request.resolver_match.url_name == 'action_plan_list' and request.GET.view == 'list' %}aria-current="page"{% endif %}>Gestão dos Planos de Ação</a>
           </div>
-        </details>
+        </div>
         {% endif %}
         {% if perms.core.view_risk or perms.core.view_strategictarget or perms.core.view_indicator or perms.core.view_reportcycle or perms.core.view_sectorreport or perms.core.view_quarterlysectorreport or perms.core.consolidate_quarterlysectorreport %}
-        <details class="nav-group">
-          <summary>Monitoramento</summary>
+        <div class="nav-group">
+          <div class="nav-group-title">Monitoramento</div>
           <div class="nav-links">
             {% if perms.core.view_strategictarget or perms.core.view_indicator %}<a href="{% if perms.core.view_indicator %}{% url 'indicator_overview' %}{% else %}{% url 'target_overview' %}{% endif %}" {% if '/metas/' in request.path or '/indicadores/' in request.path %}aria-current="page"{% endif %}>Metas e indicadores</a>{% endif %}
             {% if perms.core.view_reportcycle or perms.core.view_sectorreport or perms.core.view_quarterlysectorreport or perms.core.consolidate_quarterlysectorreport %}<a href="{% url 'report_cycle_overview' %}" {% if '/relatorios/' in request.path %}aria-current="page"{% endif %}>Relatórios</a>{% endif %}
             {% if perms.core.view_risk %}<a href="{% url 'risk_overview' %}" {% if '/riscos/' in request.path %}aria-current="page"{% endif %}>Gestão de riscos</a>{% endif %}
           </div>
-        </details>
+        </div>
         {% endif %}
         {% if perms.auth.view_user or perms.auth.view_group %}
-        <details class="nav-group">
-          <summary>Usuários</summary>
+        <div class="nav-group">
+          <div class="nav-group-title">Usuários</div>
           <div class="nav-links">
             {% if perms.auth.view_user %}<a href="{% url 'user_list' %}" {% if '/usuarios/' in request.path and '/usuarios/grupos/' not in request.path %}aria-current="page"{% endif %}>Usuários</a>{% endif %}
             {% if perms.auth.view_group %}<a href="{% url 'group_list' %}" {% if '/usuarios/grupos/' in request.path %}aria-current="page"{% endif %}>Perfis</a>{% endif %}
           </div>
-        </details>
+        </div>
         {% endif %}
         <div class="sidebar-account">
           <a class="nav-user{% if request.path == '/minha-conta/' %} nav-active{% endif %}" href="{% url 'profile_edit' %}" title="Minha conta">

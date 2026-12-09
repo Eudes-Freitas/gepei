@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django import forms
 from django.contrib.auth import get_user_model
@@ -171,7 +171,9 @@ class IndicatorMeasurementForm(forms.ModelForm):
         }
 
     def __init__(self, *args, activities=None, **kwargs):
+        self.indicator = kwargs.pop("indicator", None)
         super().__init__(*args, **kwargs)
+        self.indicator = self.indicator or getattr(self.instance, "indicator", None)
         if activities is not None:
             self.fields["activities"].queryset = activities.order_by("action_plan__action__code", "position", "title")
         self.fields["activities"].label_from_instance = lambda activity: (
@@ -193,6 +195,28 @@ class IndicatorMeasurementForm(forms.ModelForm):
 
     def clean(self):
         cleaned = super().clean()
+        value = cleaned.get("measured_value")
+        unit = (self.indicator.measurement_unit if self.indicator else "").strip()
+        if value and unit.startswith("%"):
+            normalized = str(value).strip().replace("%", "").replace(" ", "")
+            if "," in normalized and "." in normalized:
+                normalized = normalized.replace(".", "").replace(",", ".")
+            else:
+                normalized = normalized.replace(",", ".")
+            try:
+                percentage = Decimal(normalized)
+            except InvalidOperation:
+                percentage = None
+            if percentage is None or not Decimal("1") <= percentage <= Decimal("100"):
+                self.add_error("measured_value", "Para indicadores em %, informe um valor entre 1 e 100.")
+        elif value:
+            normalized = str(value).strip().replace(" ", "")
+            try:
+                absolute = Decimal(normalized)
+            except InvalidOperation:
+                absolute = None
+            if absolute is None or absolute < Decimal("1") or absolute != absolute.to_integral_value():
+                self.add_error("measured_value", "Para este indicador, informe um número inteiro a partir de 1.")
         when = cleaned.get("measurement_date")
         if when:
             self.instance.period_start = when

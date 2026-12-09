@@ -56,8 +56,8 @@
         var current = Number(box.dataset.currentIndicator);
         var withoutMeasurement = data.total === null;
         Highcharts.chart(box, {
-          chart: { type: 'pie', height: 340, style: font },
-          title: { text: withoutMeasurement ? '0' : Highcharts.numberFormat(data.total, 1) + '%', align: 'center', verticalAlign: 'middle', x: 0, y: 25, style: { fontSize: '24px' } },
+          chart: { type: 'pie', height: 340, style: font, backgroundColor: document.documentElement.dataset.theme === 'dark' ? '#182536' : '#ffffff' },
+          title: { text: withoutMeasurement ? '0' : Highcharts.numberFormat(data.total, 1) + '%', align: 'center', verticalAlign: 'middle', x: 0, y: 25, style: { fontSize: '24px', color: document.documentElement.dataset.theme === 'dark' ? '#ffffff' : '#142033' } },
           credits: { enabled: false }, legend: { enabled: false },
           tooltip: { formatter: function () {
             var point = this.point;
@@ -66,7 +66,7 @@
             }
             return 'Atingimento do indicador: <b>' + Highcharts.numberFormat(point.achievement, 1) + '%</b>';
           } },
-          plotOptions: { pie: { center: ['50%', '50%'], innerSize: '58%', showInLegend: true, borderWidth: 2, dataLabels: { enabled: !withoutMeasurement, distance: 14, formatter: function () { return this.point.name; } } } },
+          plotOptions: { pie: { center: ['50%', '50%'], innerSize: '58%', showInLegend: true, borderWidth: 2, dataLabels: { enabled: !withoutMeasurement, distance: 14, style: { color: document.documentElement.dataset.theme === 'dark' ? '#ffffff' : '#142033', textOutline: 'none' }, formatter: function () { return this.point.name; } } } },
           series: [{ name: 'Composição da meta', data: data.pie_points.map(function (point) { return Object.assign({}, point, { borderColor: '#ffffff', borderWidth: 2 }); }) }]
         });
       });

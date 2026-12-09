@@ -20,7 +20,19 @@
           {% if field.errors %}<small class="field-error">{{ field.errors|striptags }}</small>{% endif %}
         </div>
       {% endfor %}
+      <div class="theme-preference"><label><input type="checkbox" id="dark-theme-toggle"> Tema noturno</label><small class="form-hint">Aplica o tema escuro neste navegador.</small></div>
       <div class="form-buttons"><button class="button button-primary" type="submit">Salvar alterações</button><a class="button button-secondary" href="{% url 'dashboard' %}">Cancelar</a></div>
     </form>
   </section>
 {% endblock %}
+{% block extra_script %}<script>
+  (function () {
+    var toggle = document.getElementById('dark-theme-toggle');
+    if (!toggle) return;
+    toggle.checked = document.documentElement.dataset.theme === 'dark';
+    toggle.addEventListener('change', function () {
+      document.documentElement.dataset.theme = toggle.checked ? 'dark' : 'light';
+      try { localStorage.setItem('gepei:theme', toggle.checked ? 'dark' : 'light'); } catch (error) {}
+    });
+  }());
+</script>{% endblock %}

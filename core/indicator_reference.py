@@ -42,6 +42,11 @@ def document_pace(indicator, measurement, measurements, when, aggregate=False):
     if expected is None:
         return {'code': 'gray', 'label': 'Sem previsão documental no período', 'achievement': None}
     measured = number(measurement.measured_value)
+    if indicator.direction == indicator.Direction.LOWER_IS_BETTER:
+        if expected is not None:
+            expected = abs(expected)
+        if measured is not None:
+            measured = abs(measured)
     base = Decimal(parameters['baseline_value']) if parameters['baseline_value'] is not None else Decimal('0')
     if parameters['mode'] == 'annual':
         base = Decimal('0')
@@ -54,6 +59,15 @@ def document_pace(indicator, measurement, measurements, when, aggregate=False):
                         by_year[item.period_end.year] = item
             measured = sum((number(item.measured_value) for item in by_year.values()), Decimal('0'))
     if parameters['mode'] == 'threshold':
+        if aggregate:
+            expected = sum((Decimal(v) for v in parameters['projections'].values() if v is not None), Decimal('0'))
+            by_year = {}
+            for item in measurements:
+                if item.period_end and item.period_end <= when and number(item.measured_value) is not None:
+                    previous = by_year.get(item.period_end.year)
+                    if previous is None or (item.period_end, item.recorded_at, item.pk) > (previous.period_end, previous.recorded_at, previous.pk):
+                        by_year[item.period_end.year] = item
+            measured = sum((number(item.measured_value) for item in by_year.values()), Decimal('0'))
         achievement = measured / expected * 100 if expected else Decimal('100')
     elif expected == base:
         return {'code': 'gray', 'label': 'Período não iniciado', 'achievement': None}
