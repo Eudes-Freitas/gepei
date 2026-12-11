@@ -190,16 +190,57 @@ def _selected_results_quarter(request):
 def _results_measurements(indicator, year="", quarter=""):
     measurements = list(indicator.measurements.all())
     if not year:
-        return measurements
+        return _deduplicate_by_quarter(measurements)
     selected = int(year)
-    def matches(measurement):
+    def matches(measurement, q=quarter):
         period_date = measurement.measurement_date
         if period_date:
-            return period_date.year == selected and (not quarter or measurement.quarter == int(quarter))
-        if quarter:
+            return period_date.year == selected and (not q or measurement.quarter == int(q))
+        if q:
             return False
         return str(selected) in re.findall(r"(?<!\d)\d{4}(?!\d)", measurement.reference_period)
-    return [measurement for measurement in measurements if matches(measurement)]
+    filtered = _deduplicate_by_quarter([m for m in measurements if matches(m)])
+    if quarter and not filtered:
+        for prev_q in range(int(quarter) - 1, 0, -1):
+            fallback = _deduplicate_by_quarter([m for m in measurements if matches(m, str(prev_q))])
+            if fallback:
+                return fallback
+    return filtered
+
+
+def _chart_measurements(indicator, year="", quarter=""):
+    """All deduplicated measurements up to and including the selected quarter, for charts."""
+    all_m = _deduplicate_by_quarter(list(indicator.measurements.all()))
+    if not year:
+        return all_m
+    selected_year = int(year)
+    selected_q = int(quarter) if quarter else None
+    result = []
+    for m in all_m:
+        if m.measurement_date:
+            m_year = m.measurement_date.year
+            if m_year < selected_year:
+                result.append(m)
+            elif m_year == selected_year:
+                if selected_q is None or m.quarter <= selected_q:
+                    result.append(m)
+        else:
+            if str(selected_year) in __import__("re").findall(r"(?<!\d)\d{4}(?!\d)", m.reference_period):
+                result.append(m)
+    return result
+
+
+def _deduplicate_by_quarter(measurements):
+    seen = {}
+    for m in measurements:
+        if m.measurement_date and m.quarter:
+            qkey = (m.measurement_date.year, m.quarter)
+            if qkey not in seen or m.recorded_at > seen[qkey].recorded_at:
+                seen[qkey] = m
+        else:
+            seen[id(m)] = m
+    deduped_ids = {id(v) for v in seen.values()}
+    return [m for m in measurements if id(m) in deduped_ids]
 
 
 def _indicator_pace(indicator, measurement, measured, target=None, year="", evaluation_date=None):
@@ -510,11 +551,8 @@ def _dashboard_target_summary(user, dash_plans, base_filters, unit_id):
 
 
 def _actions_for_selected_unit(actions, unit_id, plan):
-    condition = Q(coordinating_unit_id=unit_id)
-    if plan and plan.plan_type == Plan.PlanType.PESP:
-        participants = StrategicAction.objects.filter(participating_units__pk=unit_id).values("pk")
-        condition |= Q(pk__in=participants)
-    return actions.filter(condition)
+    participants = StrategicAction.objects.filter(participating_units__pk=unit_id).values("pk")
+    return actions.filter(Q(coordinating_unit_id=unit_id) | Q(pk__in=participants))
 
 
 @login_required
@@ -1252,7 +1290,7 @@ def _measurement_chart(indicator, year="", quarter=""):
     """
     entries = []
     baseline = None
-    for measurement in _results_measurements(indicator, year, quarter):
+    for measurement in _chart_measurements(indicator, year, quarter):
         basal = _decimal_from_measurement(measurement.baseline_value)
         if basal is not None and measurement.baseline_date and (
             baseline is None or measurement.baseline_date < baseline[0]
@@ -2153,7 +2191,13 @@ def action_plan_detail(request, action_id):
         else:
             form = ActivityForm(action_plan=action_plan)
 
-    activities = list(action_plan.activities.select_related("executor", "financial_responsible_unit").all()) if action_plan else []
+    if action_plan:
+        qs = action_plan.activities.select_related("executor", "financial_responsible_unit").all()
+        if request.GET.get("sort") == "peso":
+            qs = qs.order_by("-weight", "position", "pk")
+        activities = list(qs)
+    else:
+        activities = []
     objective = action.artifact
     while objective and objective.artifact_type not in STRATEGY_ARTIFACT_TYPES:
         objective = objective.parent
@@ -2436,6 +2480,7 @@ def activity_follow_up(request, action_id, activity_id):
     operation = request.POST.get("operation") if request.method == "POST" else ""
     follow_up_permissions = {
         "update_progress": "change_activity",
+        "complete_activity": "change_activity",
         "add_evidence": "add_activityevidence",
         "delete_evidence": "delete_activityevidence",
         "add_blocker": "add_activityblocker",
@@ -2490,17 +2535,6 @@ def activity_follow_up(request, action_id, activity_id):
         )
         if operation == "edit_evidence" and edit_evidence_form.is_valid():
             edit_evidence_form.save()
-            can_complete = _has_activity_evidence(activity) and (activity.blocker_checked or activity.blockers.exists()) and activity.risk_checked
-            activity.progress = Decimal("100" if can_complete else "99")
-            activity.status = StrategicAction.Status.COMPLETED if can_complete else StrategicAction.Status.IN_PROGRESS
-            activity.save(update_fields=["progress", "status"])
-            _sync_action_progress(action, activity.action_plan)
-            if not (activity.blocker_checked or activity.blockers.exists()):
-                messages.error(request, "Evidência atualizada. Para concluir a atividade, informe se houve impedimento.")
-                return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#evidencias")
-            if not activity.risk_checked:
-                messages.error(request, "Evidência atualizada. Para concluir a atividade, informe se houve ou não ocorrência de risco.")
-                return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#evidencias")
             messages.success(request, "Evidência atualizada.")
             return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#evidencias")
     if operation == "edit_blocker" or blocker_id:
@@ -2619,8 +2653,6 @@ def activity_follow_up(request, action_id, activity_id):
         progress_form = ActivityProgressForm(request.POST, instance=activity, prefix="progress")
         if request.POST.get("progress-progress") == "100" and requires_completion_checks and not (activity.blocker_checked or activity.blockers.exists()):
             progress_form.add_error("progress", "É obrigatório informar se houve impedimento antes de concluir a atividade.")
-        if request.POST.get("progress-progress") == "100" and requires_completion_checks and not activity.risk_checked:
-            progress_form.add_error("progress", "É obrigatório informar se houve risco antes de concluir a atividade.")
         if request.POST.get("progress-progress") == "100" and _is_last_activity_without_plan_evidence(activity):
             progress_form.add_error("progress", "Para concluir o plano de ação, registre ao menos uma evidência com anexo em uma atividade.")
         if progress_form.is_valid():
@@ -2636,19 +2668,26 @@ def activity_follow_up(request, action_id, activity_id):
             evidence.activity = activity
             evidence.created_by = request.user
             evidence.save()
-            can_complete = bool(evidence.attachment)
-            activity.progress = Decimal("100" if can_complete else "99")
-            activity.status = StrategicAction.Status.COMPLETED if can_complete else StrategicAction.Status.IN_PROGRESS
-            activity.save(update_fields=["progress", "status"])
-            _sync_action_progress(action, activity.action_plan)
-            if not (activity.blocker_checked or activity.blockers.exists()):
-                messages.error(request, "Evidência registrada. Para concluir a atividade, informe se houve impedimento.")
-                return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#evidencias")
-            if not activity.risk_checked:
-                messages.error(request, "Evidência registrada. Para concluir a atividade, informe se houve ou não ocorrência de risco.")
-                return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#evidencias")
-            messages.success(request, "Evidência registrada. Atividade concluída com 100% de execução.")
-            return redirect("activity_follow_up", action_id=action.id, activity_id=activity.id)
+            if activity.status == StrategicAction.Status.NOT_STARTED:
+                activity.status = StrategicAction.Status.IN_PROGRESS
+                activity.progress = Decimal("1")
+                activity.save(update_fields=["progress", "status"])
+                _sync_action_progress(action, activity.action_plan)
+            messages.success(request, "Evidência registrada.")
+            return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#evidencias")
+    elif operation == "complete_activity":
+        if not _has_activity_evidence(activity):
+            messages.error(request, "Adicione uma evidência com anexo antes de concluir a atividade.")
+            return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#evidencias")
+        if not (activity.blocker_checked or activity.blockers.exists()):
+            messages.error(request, "Informe se houve impedimento antes de concluir a atividade.")
+            return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#impedimentos")
+        activity.progress = Decimal("100")
+        activity.status = StrategicAction.Status.COMPLETED
+        activity.save(update_fields=["progress", "status"])
+        _sync_action_progress(action, activity.action_plan)
+        messages.success(request, "Atividade concluída com 100% de execução.")
+        return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#inicio")
     elif operation == "add_blocker":
         if request.POST.get("blocker_choice") == "nao":
             activity.blocker_checked = True
@@ -2811,6 +2850,7 @@ def activity_follow_up(request, action_id, activity_id):
             "blockers": activity.blockers.select_related("resolution_owner", "created_by") if can_view["blockers"] else [],
             "risks": activity.risks.select_related("owner").prefetch_related("treatments") if can_view["risks"] else [],
             "evidence_form": evidence_form,
+            "has_attachment_evidence": _has_activity_evidence(activity),
             "editing_evidence": editing_evidence,
             "editing_blocker": editing_blocker,
             "edit_evidence_form": edit_evidence_form,

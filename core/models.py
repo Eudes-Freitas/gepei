@@ -684,7 +684,8 @@ class Risk(models.Model):
         UNKNOWN = "INDETERMINADO", "Não é possível estimar o momento"
 
     action = models.ForeignKey(StrategicAction, on_delete=models.CASCADE, related_name="risks")
-    activity = models.ForeignKey(Activity, on_delete=models.PROTECT, related_name="risks")
+    activity = models.ForeignKey(Activity, null=True, blank=True, on_delete=models.SET_NULL, related_name="risks")
+    target = models.ForeignKey("StrategicTarget", null=True, blank=True, on_delete=models.SET_NULL, related_name="risks")
     is_unforeseen = models.BooleanField("Risco não previsto", default=False)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     title = models.CharField(max_length=255)

@@ -407,7 +407,7 @@ class ActivityForm(forms.ModelForm):
         self.fields["financial_responsible_unit"].queryset = OrganizationalUnit.objects.order_by("name")
         self.fields["progress"].help_text = "Com 0%, a atividade permanece não iniciada. Um percentual acima de 0% inicia a execução; a evidência com anexo conclui a atividade em 100%."
         self.fields["start_date"].required = True
-        self.fields["end_date"].required = False
+        self.fields["end_date"].required = True
         self.fields["weight"].help_text = "Informe um peso entre 0,01% e 100%. Se o total passar de 100%, os pesos das atividades existentes serão reduzidos proporcionalmente."
         has_financial_resource = self.instance.pk and any(
             [

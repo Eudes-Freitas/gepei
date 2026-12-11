@@ -15,60 +15,26 @@
     <article class="metric-card metric-blue"><span>Execução da atividade</span><strong>{{ activity.progress|floatformat:"-1" }}%</strong></article>
     <article class="metric-card"><span>Evidências</span><strong>{% if can_view.evidences %}{{ evidences|length }}{% else %}🔒{% endif %}</strong></article>
     <article class="metric-card metric-warning"><span>Impedimentos</span><strong>{% if can_view.blockers %}{{ blockers|length }}{% else %}🔒{% endif %}</strong></article>
-    <article class="metric-card metric-danger"><span>Riscos</span><strong>{% if can_view.risks %}{{ risks|length }}{% else %}🔒{% endif %}</strong></article>
   </section>
 
   <nav class="workspace-nav activity-workspace-nav" aria-label="Seções da atividade">
     <a href="#execucao">Execução e evidências</a>
     <a href="#impedimentos">Impedimentos</a>
-    <a href="#riscos">Riscos</a>
-    {% if perms.core.view_strategictarget %}<a href="#metas-indicadores">Aferição da meta</a>{% endif %}
   </nav>
 
-  {% if perms.core.view_strategictarget %}
-  <details class="panel activity-related-results" id="metas-indicadores" data-activity-section="metas-indicadores">
-    <summary>Aferição da meta</summary>
-    {% for item in related_results %}
-    <div class="activity-related-result">
-      <a href="{% url 'target_overview' %}?target={{ item.target.pk }}"><strong>{{ item.target.code|default:"Meta" }}</strong> · {{ item.target.description }}</a>
-      {% if perms.core.view_indicator %}<ul>{% for indicator in item.indicators %}<li><a href="{% url 'indicator_overview' %}?target={{ item.target.pk }}&amp;indicator={{ indicator.pk }}#indicador-{{ indicator.pk }}">{{ indicator.code|default:"Indicador" }} · {{ indicator.name }}</a>
-        {% if perms.core.view_indicatormeasurement and indicator.activity_measurements %}<div class="responsive-table activity-measurement-history"><table><thead><tr><th>Período</th><th>Resultado</th><th>Meta do período</th><th>Indicador</th></tr></thead><tbody>{% for measurement in indicator.activity_measurements %}<tr><td>{{ measurement.reference_period }}</td><td>{{ measurement.measured_value }}</td><td>{{ measurement.expected_value|default_if_none:"—" }}</td><td><a href="{% url 'indicator_detail' indicator.pk %}">Ver aferição</a></td></tr>{% endfor %}</tbody></table></div>{% endif %}
-      </li>{% empty %}<li class="muted-text">Nenhum indicador disponível para esta meta.</li>{% endfor %}</ul>{% endif %}
-      {% for indicator in item.writable_indicators %}
-        <button class="button button-secondary" type="button" data-open-measurement="measurement-dialog-{{ item.target.pk }}-{{ indicator.pk }}">
-          Registrar aferição <span class="visually-hidden">de {{ indicator.code|default:indicator.name }}</span>
-        </button>
-      {% endfor %}
-    </div>
-    {% empty %}<p class="muted-text">Nenhuma meta relacionada a esta atividade.</p>{% endfor %}
-  </details>
-  {% endif %}
 
-  {% for row in measurement_dialogs %}
-    <dialog class="panel activity-form-panel" id="measurement-dialog-{{ row.target.pk }}-{{ row.indicator.pk }}" aria-labelledby="measurement-title-{{ row.target.pk }}-{{ row.indicator.pk }}"{% if row.form.errors %} data-measurement-errors{% endif %}>
-      <div class="dialog-heading">
-        <div><h2 id="measurement-title-{{ row.target.pk }}-{{ row.indicator.pk }}">Registrar aferição</h2><p>{{ row.indicator.code }} · {{ row.indicator.name }}</p></div>
-        <button class="icon-button dialog-close" type="button" aria-label="Fechar" onclick="this.closest('dialog').close()">×</button>
-      </div>
-      <form method="post" enctype="multipart/form-data" class="activity-form">
-        {% csrf_token %}
-        <input type="hidden" name="operation" value="register_measurement">
-        <input type="hidden" name="indicator_id" value="{{ row.indicator.pk }}">
-        <input type="hidden" name="target_id" value="{{ row.target.pk }}">
-        {% include "core/_measurement_fields.html" with measurement_form=row.form measurement_target=row.target measurement_indicator=row.indicator %}
-        <button class="button button-primary" type="submit">Salvar aferição</button>
-      </form>
-    </dialog>
-  {% endfor %}
 
   <section class="follow-up-grid">
     <article class="panel follow-up-panel" id="execucao" data-activity-section="execucao">
       <div class="panel-heading"><div><p class="eyebrow">Acompanhamento</p><h2>Execução da atividade</h2></div></div>
-      {% if perms.core.change_activity and activity.status != 'CONCLUIDA' %}<form method="post" class="activity-form" id="activity-progress-form">{% csrf_token %}
-        <input type="hidden" name="operation" value="update_progress">
-        <div class="form-field">{{ progress_form.progress.label_tag }}{{ progress_form.progress }}{% if progress_form.progress.errors %}<small class="field-error">{{ progress_form.progress.errors|striptags }}</small>{% endif %}</div>
-        <p class="form-hint{% if request.GET.missing_attachment %} field-error{% endif %}">O plano de ação precisa ter ao menos uma evidência com anexo em uma atividade para chegar a 100%.</p>
-      </form>{% elif activity.status == 'CONCLUIDA' %}<p class="form-hint">Atividade concluída · {{ activity.progress|floatformat:"-1" }}% de execução.</p>{% endif %}
+      {% if activity.status == 'CONCLUIDA' %}
+        <p class="form-hint">Atividade concluída · {{ activity.progress|floatformat:"-1" }}% de execução.</p>
+      {% elif perms.core.change_activity %}
+        <form method="post" id="complete-activity-form">{% csrf_token %}<input type="hidden" name="operation" value="complete_activity"></form>
+        <button class="button button-primary" type="submit" form="complete-activity-form" {% if not has_attachment_evidence %}disabled title="Adicione uma evidência com anexo para concluir a atividade"{% endif %}>Concluir atividade</button>
+        {% if not has_attachment_evidence %}<p class="form-hint">Para concluir a atividade, adicione uma evidência com arquivo anexado.</p>{% endif %}
+        {% if not activity.blocker_checked and not blockers %}<p class="form-hint">Informe também se houve impedimento.</p>{% endif %}
+      {% endif %}
     </article>
 
     <article class="panel follow-up-panel" id="evidencias" data-activity-section="execucao">
@@ -95,10 +61,10 @@
           {% endfor %}
         </div>
       {% else %}<div class="empty-state"><span>Nenhuma evidência registrada.</span></div>{% endif %}
-      {% if perms.core.add_activityevidence %}<details class="entry-form" open>
-        <summary aria-controls="new-evidence-fields" aria-expanded="{% if evidence_form.is_bound %}true{% else %}false{% endif %}">Adicionar evidência</summary>
+      {% if perms.core.add_activityevidence %}<details class="entry-form" {% if evidence_form.is_bound %}open{% endif %}>
+        <summary>Adicionar evidência</summary>
         <p class="form-hint">Para links e referências ao SEI, informe a URL. Para os demais tipos, anexe o arquivo da evidência.</p>
-        <form id="new-evidence-fields"{% if not evidence_form.is_bound %} hidden{% endif %} method="post" enctype="multipart/form-data" class="activity-form">{% csrf_token %}<input type="hidden" name="operation" value="add_evidence">{% for field in evidence_form %}<div class="form-field">{{ field.label_tag }}{{ field }}{% if field.errors %}<small class="field-error">{{ field.errors|striptags }}</small>{% endif %}</div>{% endfor %}{% if evidence_form.non_field_errors %}<small class="field-error">{{ evidence_form.non_field_errors|striptags }}</small>{% endif %}<button class="button button-primary" type="submit">Registrar evidência</button></form>
+        <form method="post" enctype="multipart/form-data" class="activity-form">{% csrf_token %}<input type="hidden" name="operation" value="add_evidence">{% for field in evidence_form %}<div class="form-field">{{ field.label_tag }}{{ field }}{% if field.errors %}<small class="field-error">{{ field.errors|striptags }}</small>{% endif %}</div>{% endfor %}{% if evidence_form.non_field_errors %}<small class="field-error">{{ evidence_form.non_field_errors|striptags }}</small>{% endif %}<button class="button button-primary" type="submit">Registrar evidência</button></form>
       </details><script>(function(){document.querySelectorAll('#evidencias form.activity-form').forEach(function(form){var type=form.querySelector('select[name$="-evidence_type"]');var url=form.querySelector('[name$="-url"]');var attachment=form.querySelector('[name$="-attachment"]');var reference=form.querySelector('[name$="-reference"]');var operation=form.querySelector('[name="operation"]');if(!type||!url||!attachment){return;}var urlField=url.closest('.form-field');var attachmentField=attachment.closest('.form-field');var referenceField=reference&&reference.closest('.form-field');function update(){var usesUrl=type.value==='LINK'||type.value==='SEI';urlField.hidden=!usesUrl;attachmentField.hidden=usesUrl;if(referenceField){referenceField.hidden=type.value!=='SEI';}url.required=usesUrl;attachment.required=!usesUrl&&operation&&operation.value==='add_evidence';}type.addEventListener('change',update);update();});}());</script>{% endif %}{% endif %}
     </article>
 
@@ -133,101 +99,11 @@
       </details>{% endif %}{% endif %}
     </article>
 
-    <article class="panel follow-up-panel" id="riscos" data-activity-section="riscos">
-      <div class="panel-heading"><div><p class="eyebrow">Prevenção</p><h2>Riscos da atividade</h2></div></div>
-      {% if request.GET.required_section == 'riscos' %}<p class="field-error" role="alert">É obrigatório informar se houve risco antes de concluir a atividade.</p>{% endif %}
-      {% if not can_view.risks %}<div class="empty-state" role="alert"><strong>Sem permissão.</strong><span>Você não tem permissão para visualizar os riscos.</span></div>
-      {% else %}
-        <div class="record-list">
-          {% for risk in risks %}
-            <div class="record-card follow-up-editable-card"><div class="record-content">
-              <div class="record-card-heading"><strong>{{ risk.title }}</strong><span class="risk-score {% if risk.level >= 15 %}risk-critical{% elif risk.level >= 10 %}risk-high{% else %}risk-medium{% endif %}">{{ risk.level }}</span></div>
-              {% if risk.is_unforeseen %}<span class="chip chip-warning">Risco não previsto</span>{% endif %}
-              <p><strong>Causa:</strong> {{ risk.cause }}</p>
-              <p><strong>Momento do risco:</strong> {{ risk.occurrence_timing_summary|default:"Não informado" }}{% if risk.trigger_description %} · {{ risk.trigger_description }}{% endif %}</p>
-              {% if perms.core.view_risktreatment %}{% for treatment in risk.treatments.all %}<p><strong>Tratamento previsto:</strong> {{ treatment.get_decision_display }}</p>{% if treatment.due_date %}<p><strong>Prazo do tratamento:</strong> {{ treatment.due_date|date:"d/m/Y" }}</p>{% endif %}{% if treatment.preventive_measure %}<p><strong>Medida preventiva:</strong> {{ treatment.preventive_measure }}</p>{% endif %}{% if treatment.contingency_measure %}<p><strong>Contingência:</strong> {{ treatment.contingency_measure }}</p>{% endif %}{% endfor %}{% endif %}
-              </div>{% if perms.core.change_risk or perms.core.delete_risk %}<div class="record-actions"><span class="risk-status-compact {% if risk.status == 'MATERIALIZADO' %}risk-status-materialized{% endif %}">{{ risk.get_status_display }}</span>{% if perms.core.change_risk and not request.read_only_other_unit %}<a class="icon-button record-action" href="{% url 'risk_detail' action.pk risk.pk %}?editar_identificacao=1#dados" title="Editar risco" aria-label="Editar risco">{% include "core/_record_icon.html" with icon="edit" %}</a>{% endif %}{% if perms.core.delete_risk and not request.read_only_other_unit %}<form method="post" action="{% url 'risk_detail' action.pk risk.pk %}" onsubmit="return confirm('Excluir este risco e todos os registros vinculados a ele?');">{% csrf_token %}<input type="hidden" name="operation" value="delete_risk"><button class="icon-button record-action text-danger" type="submit" title="Excluir risco" aria-label="Excluir risco">{% include "core/_record_icon.html" with icon="delete" %}</button></form>{% endif %}</div>{% endif %}
-            </div>
-          {% empty %}<div class="empty-state"><span>Nenhum risco vinculado à atividade.</span></div>{% endfor %}
-        </div>
-      {% if perms.core.add_risk and not request.read_only_other_unit %}<details class="entry-form" {% if create_risk_form.errors %}open{% endif %}><summary>Cadastrar risco</summary><form method="post" class="activity-form">{% csrf_token %}<input type="hidden" name="operation" value="create_risk"><input type="hidden" name="risk-create-action" value="{{ action.pk }}"><input type="hidden" name="risk-create-activity" value="{{ activity.pk }}">{% for field in create_risk_form %}{% if field.name != 'action' and field.name != 'activity' and field.name != 'register_another' %}{% include "core/_form_field.html" with field=field %}{% endif %}{% endfor %}<button class="button button-primary" type="submit">Cadastrar risco</button></form></details>{% endif %}
-      {% if perms.core.add_risk or perms.core.change_risk %}<details class="entry-form" {% if risk_report_form.is_bound or request.GET.new %}open{% endif %}>
-        <summary>Informar risco</summary>
-        {% include "core/_registered_risks.html" %}
-        <form method="post" enctype="multipart/form-data" class="activity-form" data-risk-report>{% csrf_token %}<input type="hidden" name="operation" value="report_risk"><input type="hidden" name="registered_risks" value="{{ registered_risk_ids }}">
-          {% include "core/_form_field.html" with field=risk_report_form.materialized %}
-          <div data-risk-report-details hidden>
-          {% include "core/_form_field.html" with field=risk_report_form.risk %}
-          <div hidden>{{ risk_report_form.edit_materialization }}</div>
-          <p class="form-hint" data-occurrence-notice hidden></p>
-          {% if risk_report_form.non_field_errors %}<div class="field-error">{{ risk_report_form.non_field_errors }}</div>{% endif %}
-          {% if perms.core.add_risk %}<fieldset data-unforeseen-risk hidden disabled><legend>Risco não previsto</legend><p class="form-hint">Preencha os dados somente se este risco ainda não estiver cadastrado para a ação.</p>{% for field in unforeseen_form %}{% if field.name != "register_another" %}{% include "core/_form_field.html" with field=field %}{% endif %}{% endfor %}</fieldset>{% endif %}
-          <a data-occurrence-attachment hidden target="_blank" rel="noopener">Abrir anexo da evidência do risco</a>
-          <fieldset data-risk-occurrence hidden disabled><legend>Materialização do risco</legend>{% for field in occurrence_form %}{% if field.name == "measure_source" %}<div class="activity-measure-choice" data-measure-choice hidden><strong>Qual providência foi adotada?</strong><p data-planned-measure></p>{{ field }}{% if field.errors %}<small class="field-error">{{ field.errors|striptags }}</small>{% endif %}</div>{% elif field.name == "actions_taken" %}<div class="form-field" data-actions-taken>{{ field.label_tag }}{{ field }}<small class="form-hint">Você pode ajustar a sugestão para descrever exatamente o que foi feito.</small>{% if field.errors %}<small class="field-error">{{ field.errors|striptags }}</small>{% endif %}</div>{% elif field.name != "evidence_reference" and field.name != "evidence_attachment" %}{% include "core/_form_field.html" with field=field %}{% endif %}{% endfor %}</fieldset>
-          </div>
-        </form>
-        {{ risk_prefill|json_script:"activity-risk-prefill" }}
-        <script>(function(){
-          var form=document.querySelector('[data-risk-report]');
-          var data=JSON.parse(document.getElementById('activity-risk-prefill').textContent);
-          var risk=form.querySelector('[name="risk-report-risk"]');
-          var materialized=form.querySelector('[name="risk-report-materialized"]');
-          var reportDetails=form.querySelector('[data-risk-report-details]');
-          var edit=form.querySelector('[name="risk-report-edit_materialization"]');
-          var notice=form.querySelector('[data-occurrence-notice]');
-          var occurrence=form.querySelector('[data-risk-occurrence]');
-          var measureSources=Array.from(form.querySelectorAll('[name="occurrence-measure_source"]'));
-          var measureChoice=form.querySelector('[data-measure-choice]');
-          var actionsTaken=form.querySelector('[name="occurrence-actions_taken"]');
-          var actionsBox=form.querySelector('[data-actions-taken]');
-          var plannedText=form.querySelector('[data-planned-measure]');
-          function selectedMeasure(){var selected=measureSources.find(function(field){return field.checked;});return selected?selected.value:'';}
-          function updateMeasure(load,saved){
-            var planned=saved&&saved.planned_measure;
-            measureChoice.hidden=!planned;
-            measureSources.forEach(function(field){field.disabled=!planned;});
-            plannedText.textContent=planned?'Providência prevista: '+planned:'';
-            if(load){var source=saved&&saved.occurrence.measure_source||'';measureSources.forEach(function(field){field.checked=field.value===source;});}
-            if(planned&&selectedMeasure()==='PREVISTA'&&!actionsTaken.value){actionsTaken.value=planned;}
-            actionsBox.hidden=!!planned&&!selectedMeasure();
-          }
-          function update(load){
-            var saved=data[risk.value];
-            if(load){
-              edit.checked=false;
-              if(saved){materialized.value=saved.materialized;}
-              occurrence.querySelectorAll('input:not([type="radio"]):not([type="file"]),textarea').forEach(function(field){var name=field.name.replace('occurrence-','');field.value=saved&&saved.occurrence[name]||'';});
-            }
-            updateMeasure(load,saved);
-            var unforeseen=form.querySelector('[data-unforeseen-risk]');
-            if(unforeseen){unforeseen.hidden=risk.value!=='NOVO';unforeseen.disabled=risk.value!=='NOVO';}
-            var another=form.querySelector("[data-register-another-risk]");if(another){another.hidden=risk.value!=='NOVO';}
-            var attachment=form.querySelector('[data-occurrence-attachment]');
-            attachment.hidden=!(saved&&saved.attachment_url);
-            if(saved&&saved.attachment_url){attachment.href=saved.attachment_url;}else{attachment.removeAttribute('href');}
-            var existing=saved&&saved.has_occurrence;
-            var show=materialized.value==='SIM';
-            var container=form.closest('details');if(container){container.open=true;}
-            reportDetails.hidden=!show;
-            if(load){edit.checked=!!(existing&&saved.can_edit);}
-            occurrence.hidden=!show||!risk.value||risk.value==='NOVO'||(existing&&!saved.can_view);
-            occurrence.disabled=!show||!risk.value||risk.value==='NOVO'||(existing&&!edit.checked);
-            notice.hidden=!(show&&existing);
-            notice.textContent=existing&&!saved.can_view?'Materialização já registrada. Sem permissão para visualizar seus detalhes.':existing&&!saved.can_edit?'Dados já cadastrados. Sem permissão para editar.':'Dados da ocorrência carregados. Você pode editar a providência e os demais campos antes de salvar.';
-          }
-          risk.addEventListener('change',function(){update(true);});
-          materialized.addEventListener('change',function(event){event.stopPropagation();var panel=form.closest('details');if(panel){panel.open=true;}update(false);if(materialized.value==='SIM'){reportDetails.hidden=false;reportDetails.style.display='block';}});
-          measureSources.forEach(function(field){field.addEventListener('change',function(){var saved=data[risk.value];if(field.value==='NOVA'){actionsTaken.value=saved.occurrence.measure_source==='NOVA'?saved.occurrence.actions_taken:'';}else{actionsTaken.value=saved.occurrence.measure_source==='PREVISTA'?saved.occurrence.actions_taken:saved.planned_measure;}updateMeasure(false,saved);actionsTaken.focus();});});
-          update({% if risk_report_form.is_bound %}false{% else %}true{% endif %});
-          {% if request.GET.new %}var next=form.parentElement.querySelector("[data-next-risk]");if(next){next.scrollIntoView({block:"start"});next.focus({preventScroll:true});}{% endif %}
-        }());</script>
-      </details>{% endif %}{% endif %}
-    </article>
   </section>
-  <div class="form-buttons activity-save-actions"><button class="button button-primary" type="{% if perms.core.change_activity and activity.status != 'CONCLUIDA' %}submit{% else %}button{% endif %}" {% if perms.core.change_activity and activity.status != 'CONCLUIDA' %}form="activity-progress-form"{% endif %} id="save-activity-cards">Salvar alterações da atividade</button></div>
+  <div class="form-buttons activity-save-actions"><button class="button button-primary" type="button" id="save-activity-cards">Salvar alterações da atividade</button></div>
   <script>(function(){
     var button=document.getElementById('save-activity-cards');
-    var operations=['add_blocker','edit_blocker','create_risk','report_risk','add_evidence','edit_evidence','update_progress'];
+    var operations=['add_blocker','edit_blocker','add_evidence','edit_evidence'];
     var changed=new Set();
     document.querySelectorAll('.follow-up-grid form').forEach(function(form){
       var operation=form.querySelector('[name="operation"]');
@@ -237,7 +113,7 @@
     });
     button.addEventListener('click',async function(event){
       var forms=Array.from(changed).filter(function(form){return form.isConnected&&form.querySelector('[name="operation"]');}).sort(function(a,b){return operations.indexOf(a.querySelector('[name="operation"]').value)-operations.indexOf(b.querySelector('[name="operation"]').value);});
-      if(forms.length===1&&forms[0].querySelector('[name="operation"]').value==='update_progress'&&button.type==='submit')return;
+
       event.preventDefault();
       if(!forms.length)return;
       button.disabled=true;
@@ -281,17 +157,11 @@
       });
     });
     var initial = location.hash ? location.hash.slice(1) : 'execucao';
-    var invalidMeasurement = document.querySelector('[data-measurement-errors]');
-    show(invalidMeasurement ? 'metas-indicadores' : (document.getElementById(initial)?.dataset.activitySection || 'execucao'));
-    if (invalidMeasurement) invalidMeasurement.showModal();
-    document.querySelectorAll('[data-open-measurement]').forEach(function (button) {
-      button.addEventListener('click', function () {
-        document.getElementById(button.dataset.openMeasurement).showModal();
-      });
-    });
+    show(document.getElementById(initial)?.dataset.activitySection || 'execucao');
   }());
 </script>
 <script>(function(){document.querySelectorAll('[name$="has_expected_resolution"]').forEach(function(toggle){var form=toggle.closest('form'),date=form&&form.querySelector('[name$="expected_resolution_date"]'),field=date&&date.closest('.form-field');function update(){var yes=toggle.value==='sim';if(field){field.hidden=!yes;}if(date){date.required=yes;if(!yes){date.value='';}}}toggle.addEventListener('change',update);update();});}());</script>
 <script>(function(){var form=document.querySelector('[data-blocker-form]');if(!form)return;var choice=form.querySelector('[data-blocker-choice]'),details=form.querySelector('[data-blocker-details]'),submit=form.querySelector('[data-blocker-submit]');function update(){var yes=choice.value==='sim';details.hidden=!yes;submit.hidden=!yes;details.querySelectorAll('input,select,textarea').forEach(function(field){field.disabled=!yes;});}choice.addEventListener('change',update);update();form.addEventListener('submit',function(event){if(!choice.value){event.preventDefault();}});}());</script>
 </div>
 {% endblock %}
+
