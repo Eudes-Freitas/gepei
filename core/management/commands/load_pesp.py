@@ -1,9 +1,11 @@
+import csv
 from datetime import date
+from pathlib import Path
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from core.models import Organization, OrganizationalUnit, Plan, PlanArtifact, StrategicAction
+from core.models import Indicator, StrategicTarget, Organization, OrganizationalUnit, Plan, PlanArtifact, StrategicAction
 from core.pesp_alinea_data import ALINEAS, ORGAN_ALINEAS
 from core.pesp_data import ACTIONS, OBJECTIVES
 
@@ -19,6 +21,40 @@ ORGANS = {
     "SEMJIDH": "SEMJIDH",
     "COPDEC": "Coordenadoria Estadual de Proteção e Defesa Civil",
 }
+
+
+def load_targets(plan):
+    path = Path(__file__).resolve().parents[2] / "metas_pesp.csv"
+    with path.open(encoding="utf-8", newline="") as source:
+        for row in csv.DictReader(source, delimiter=";"):
+            number = int(row["Meta"])
+            axis, _ = PlanArtifact.objects.update_or_create(
+                plan=plan, code=f"Eixo {row['Eixo']}", artifact_type=PlanArtifact.ArtifactType.AXIS,
+                defaults={"title": row["Título do eixo"]},
+            )
+            target, _ = StrategicTarget.objects.update_or_create(
+                artifact=axis, code=f"Meta {number:02d}",
+                defaults={"description": row["Enunciado"], "unit_of_measure": row["Unidade"],
+                          "target_value": row["2031"], "reference_period": "2031"},
+            )
+            period = row["Período da base"]
+            base_year = 2024 if number == 10 else int(period)
+            projections = {str(year): row[str(year)].replace(",", ".") or None for year in range(2022, 2032)}
+            lower = number in {1, 2, 3, 4, 5, 6, 7, 9, 17, 18}
+            reference = {
+                "mode": "published_year", "baseline_period": period, "baseline_date": f"{base_year}-12-31",
+                "baseline_text": row["Linha de base"], "baseline_value": row["Linha de base"].replace(",", "."),
+                "final_value": projections["2031"], "unit": row["Unidade"], "projections": projections,
+                "source": f"METAS INDICADORES PESP.pdf, p. {row['Página do plano']}",
+            }
+            indicator, _ = Indicator.objects.update_or_create(
+                code=f"PESP {number:02d}",
+                defaults={"name": row["Indicador"], "baseline": row["Linha de base"],
+                          "unit_of_measure": row["Unidade"], "reference_parameters": reference,
+                          "direction": Indicator.Direction.LOWER_IS_BETTER if lower else Indicator.Direction.HIGHER_IS_BETTER},
+            )
+            indicator.artifacts.add(axis)
+            indicator.targets.add(target)
 
 
 class Command(BaseCommand):
@@ -77,6 +113,7 @@ class Command(BaseCommand):
                 )
                 action.participating_units.add(*(org for org in assigned if org.pk != action.coordinating_unit_id))
                 action.related_objectives.add(*(references[ref] for ref in reference_codes))
+        load_targets(plan)
         self.stdout.write(self.style.SUCCESS(
             f"PESP cadastrado com {len(units)} órgãos, {len(ACTIONS)} ações e {sum(map(len, ALINEAS.values()))} alíneas."
         ))

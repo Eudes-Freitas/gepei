@@ -16,6 +16,7 @@ staticfiles/
 tmp/
 .agents/
 *.csv
+!core/metas_pesp.csv
 organizar-pdfs.ps1
 *.pdf
 

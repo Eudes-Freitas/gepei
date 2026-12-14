@@ -368,7 +368,7 @@ def _report_display_data(snapshot, report=None):
         if chart_rows and parameters.get("baseline_value") is not None:
             baseline = _decimal_from_measurement(parameters["baseline_value"])
             if baseline is not None:
-                chart_rows.insert(0, {"period": "Base 2024", "result": float(baseline), "expected": float(baseline)})
+                chart_rows.insert(0, {"period": f"Base {parameters.get('baseline_period', '2024')}", "result": float(baseline), "expected": float(baseline)})
         item["chart"] = {"categories": [m["period"] for m in chart_rows], "result": [m["result"] for m in chart_rows], "expected": [m["expected"] for m in chart_rows]} if chart_rows else None
         item["chart_id"] = f"report-indicator-chart-{indicator_index}"
         item["chart_data_id"] = f"report-indicator-data-{indicator_index}"

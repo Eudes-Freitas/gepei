@@ -6,7 +6,7 @@
     <div>
       <p class="eyebrow">Estratégia institucional</p>
       <h1>Exploração dos planos</h1>
-      <p>{% if plan.plan_type == "PESP" %}Consulte as Ações Estratégicas e suas alíneas.{% else %}Consulte a cadeia estratégica e avance do objetivo até a execução de cada Ação Estratégica.{% endif %}</p>
+      <p>{% if plan.plan_type == "PESP" %}Escolha um eixo para consultar suas metas, indicadores, ações estratégicas e alíneas.{% else %}Consulte a cadeia estratégica e avance do objetivo até a execução de cada Ação Estratégica.{% endif %}</p>
     </div>
     {% if plan %}<span class="chip chip-neutral">{{ plan.start_date|date:"Y" }}–{{ plan.end_date|date:"Y" }}</span>{% endif %}
   </section>

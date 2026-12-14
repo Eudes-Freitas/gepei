@@ -118,7 +118,7 @@ def _plan_end_date(indicator):
 
 def _period_target(indicator, baseline_value, baseline_date, period_end, target=None):
     """Meta do período: marco anual do documento ou trajetória do plano."""
-    if indicator.reference_parameters and period_end and baseline_date == date(2024, 12, 31):
+    if indicator.reference_parameters and period_end and (indicator.reference_parameters.get("mode") == "published_year" or baseline_date == date(2024, 12, 31)):
         from .indicator_reference import expected_at
         expected = expected_at(indicator.reference_parameters, period_end)
         return expected.quantize(Decimal(".01")) if expected is not None else None
@@ -137,6 +137,8 @@ def _period_target(indicator, baseline_value, baseline_date, period_end, target=
 
 def _remaining_period_target(indicator, measurements, current, annual_target, year="", quarter=""):
     """Redistribui o saldo da meta entre o período atual e os períodos restantes."""
+    if indicator.reference_parameters.get("mode") == "published_year":
+        return None
     if not year or annual_target is None or indicator.direction != Indicator.Direction.HIGHER_IS_BETTER:
         return None
     try:
@@ -289,7 +291,7 @@ def _indicator_signal(indicator, target=None, year="", evaluation_date=None, qua
         adjusted_expected = _remaining_period_target(indicator, measurements, latest, annual_target, year, quarter)
         if adjusted_expected is not None:
             expected = adjusted_expected
-    if expected is not None and not (indicator.measurement_unit or "").strip().startswith("%"):
+    if expected is not None and indicator.reference_parameters.get("mode") != "published_year" and not (indicator.measurement_unit or "").strip().startswith("%"):
         expected = expected.to_integral_value(rounding=ROUND_CEILING)
     if indicator.direction == Indicator.Direction.LOWER_IS_BETTER:
         if expected is not None:
@@ -737,13 +739,43 @@ def pei_overview(request):
             if action.artifact_id not in groups:
                 groups[action.artifact_id] = {"item": action.artifact, "alineas": []}
             groups[action.artifact_id]["alineas"].append(action)
+        from .pesp_data import ALINEAS_POR_META, METAS_POR_ACAO
+
+        axes = []
+        assigned = set()
+        for axis in plan.artifacts.filter(artifact_type=PlanArtifact.ArtifactType.AXIS).order_by("code"):
+            targets = sorted(axis.targets.prefetch_related("indicators"), key=lambda target: target.code)
+            matches = []
+            for group in groups.values():
+                item = group["item"]
+                rows = {action.code: {"action": action, "targets": []} for action in group["alineas"]}
+                shared_targets = []
+                linked = False
+                for target in targets:
+                    number = target.code.removeprefix("Meta ")
+                    if not number.isdigit() or int(number) not in METAS_POR_ACAO.get(item.code, ()):
+                        continue
+                    linked = True
+                    letter = ALINEAS_POR_META.get(item.code, {}).get(int(number))
+                    if letter is None:
+                        shared_targets.append(target)
+                    elif row := rows.get(f"{item.code}.{letter}"):
+                        row["targets"].append(target)
+                if linked:
+                    matches.append({**group, "rows": rows.values(), "targets": shared_targets,
+                                    "anchor_suffix": f"-{axis.pk}" if item.pk in assigned else ""})
+                    assigned.add(item.pk)
+            axes.append({"axis": axis, "actions": matches})
+        remaining = [group for pk, group in groups.items() if pk not in assigned]
+        if remaining:
+            axes.append({"actions": remaining})
         return render(request, "core/pei_overview.html", {
             "plans": request.available_plans,
             "plan": plan,
             "selected_plan": str(plan.pk),
             "units": units,
             "selected_unit": selected_unit,
-            "pesp_actions": list(groups.values()),
+            "pesp_axes": axes,
             "action_count": len(groups),
             "expand_pesp_action": focused_action.isdigit() or focused_item.isdigit(),
         })
@@ -1420,7 +1452,7 @@ def _save_indicator_measurement(form, indicator, user):
     measurement.expected_value = _period_target(
         indicator, measurement.baseline_value, measurement.baseline_date, measurement.quarter_end
     )
-    if measurement.expected_value is not None and not (indicator.measurement_unit or "").strip().startswith("%"):
+    if measurement.expected_value is not None and indicator.reference_parameters.get("mode") != "published_year" and not (indicator.measurement_unit or "").strip().startswith("%"):
         measurement.expected_value = measurement.expected_value.to_integral_value(rounding=ROUND_CEILING)
     measurement.save()
     form.save_m2m()

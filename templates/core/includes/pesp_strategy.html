@@ -1,9 +1,11 @@
-<section class="strategy-map" aria-labelledby="pesp-actions-heading">
-  <details class="strategy-dimension"{% if expand_pesp_action %} open{% endif %}>
-    <summary><h2 id="pesp-actions-heading">Ações Estratégicas</h2></summary>
+<section class="strategy-map" aria-label="Eixos estratégicos do PESP">
+  {% for section in pesp_axes %}
+  <details class="strategy-dimension"{% if expand_pesp_action and section.actions %} open{% endif %}>
+    <summary><h2>{% if section.axis %}{{ section.axis.code }} · {{ section.axis.title }}{% else %}Ações sem meta indicada nas fichas{% endif %}</h2></summary>
     <div class="strategy-objectives strategy-orphans">
-      {% for group in pesp_actions %}
-        <details class="strategy-objective" id="objetivo-{{ group.item.pk }}" tabindex="-1"{% if expand_pesp_action %} open{% endif %}>
+      <h3>Ações Estratégicas</h3>
+      {% for group in section.actions %}
+        <details class="strategy-objective" id="objetivo-{{ group.item.pk }}{{ group.anchor_suffix }}" tabindex="-1"{% if expand_pesp_action %} open{% endif %}>
           <summary>
             <span class="objective-code">{{ group.item.code }}</span>
             <strong>{{ group.item.title }}</strong>
@@ -13,11 +15,21 @@
             <section class="strategy-project" aria-label="Alíneas de {{ group.item.code }}">
               <div class="strategy-project-heading"><div><h4>Alíneas</h4></div></div>
               <div class="strategy-actions">
-                {% for alinea in group.alineas %}
-                  {% include "core/includes/strategic_action_row.html" with action=alinea is_alinea=True %}
+                {% for row in group.rows %}
+                  {% include "core/includes/strategic_action_row.html" with action=row.action is_alinea=True anchor_suffix=group.anchor_suffix pesp_targets=row.targets %}
+                {% empty %}
+                  {% for alinea in group.alineas %}
+                    {% include "core/includes/strategic_action_row.html" with action=alinea is_alinea=True anchor_suffix=group.anchor_suffix %}
+                  {% endfor %}
                 {% endfor %}
               </div>
             </section>
+            {% if group.targets %}
+              <h4>Metas da {{ group.item.code }}</h4>
+              {% for target in group.targets %}
+                {% include "core/includes/pesp_target.html" %}
+              {% endfor %}
+            {% endif %}
           </div>
         </details>
       {% empty %}
@@ -25,4 +37,7 @@
       {% endfor %}
     </div>
   </details>
+  {% empty %}
+    <p class="strategy-empty">Nenhum eixo cadastrado.</p>
+  {% endfor %}
 </section>

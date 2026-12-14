@@ -16,6 +16,9 @@ def number(value):
 def expected_at(parameters, when, aggregate=False):
     projections = parameters['projections']
     mode = parameters['mode']
+    if mode == 'published_year':
+        value = projections.get(str(when.year))
+        return Decimal(value) if value is not None else None
     if mode in ('annual', 'threshold'):
         value = projections.get(str(when.year))
         if mode == 'threshold':
