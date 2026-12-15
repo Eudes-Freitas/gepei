@@ -1,0 +1,48 @@
+<button class="sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="false">Menu</button>
+<div class="sidebar-backdrop" aria-hidden="true"></div>
+<aside class="sidebar" id="sidebar">
+  <nav class="sidebar-nav" aria-label="Navegação principal">
+    {% if schema_v2_enabled %}<div class="nav-group"><div class="nav-group-title">Schema V2</div><div class="nav-links"><a href="{% url 'schema_v2_plan_items_page' %}">Itens de plano</a><a href="{% url 'schema_v2_reports_page' %}">Relatórios</a><a href="{% url 'schema_v2_status' %}">Status da migração</a></div></div>{% endif %}
+    <div class="nav-group">
+      <div class="nav-group-title">Visão estratégica</div>
+      <div class="nav-links">
+        <a href="{% url 'dashboard' %}" {% if request.path == '/' %}aria-current="page"{% endif %}>Painel executivo</a>
+        {% if perms.core.view_plan %}<a href="{% url 'pei_overview' %}" {% if '/pei/' in request.path %}aria-current="page"{% endif %}>Planos</a>{% endif %}
+      </div>
+    </div>
+    {% if perms.core.view_actionplan %}
+    <div class="nav-group">
+      <div class="nav-group-title">Implementação</div>
+      <div class="nav-links">
+        <a href="{% url 'action_plan_list' %}?view=list" {% if request.resolver_match.url_name == 'action_plan_list' and request.GET.view == 'list' %}aria-current="page"{% endif %}>Gestão dos Planos de Ação</a>
+      </div>
+    </div>
+    {% endif %}
+    {% if perms.core.view_risk or perms.core.view_strategictarget or perms.core.view_indicator or perms.core.view_reportcycle or perms.core.view_sectorreport or perms.core.view_quarterlysectorreport or perms.core.consolidate_quarterlysectorreport %}
+    <div class="nav-group">
+      <div class="nav-group-title">Monitoramento</div>
+      <div class="nav-links">
+        {% if perms.core.view_strategictarget or perms.core.view_indicator %}<a href="{% if perms.core.view_indicator %}{% url 'indicator_overview' %}{% else %}{% url 'target_overview' %}{% endif %}" {% if '/metas/' in request.path or '/indicadores/' in request.path %}aria-current="page"{% endif %}>Metas e indicadores</a>{% endif %}
+        {% if perms.core.view_reportcycle or perms.core.view_sectorreport or perms.core.view_quarterlysectorreport or perms.core.consolidate_quarterlysectorreport %}<a href="{% url 'report_cycle_overview' %}" {% if '/relatorios/' in request.path %}aria-current="page"{% endif %}>Relatórios</a>{% endif %}
+        {% if perms.core.view_risk %}<a href="{% url 'risk_overview' %}" {% if '/riscos/' in request.path %}aria-current="page"{% endif %}>Gestão de riscos</a>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+    {% if perms.auth.view_user or perms.auth.view_group %}
+    <div class="nav-group">
+      <div class="nav-group-title">Usuários</div>
+      <div class="nav-links">
+        {% if perms.auth.view_user %}<a href="{% url 'user_list' %}" {% if '/usuarios/' in request.path and '/usuarios/grupos/' not in request.path %}aria-current="page"{% endif %}>Usuários</a>{% endif %}
+        {% if perms.auth.view_group %}<a href="{% url 'group_list' %}" {% if '/usuarios/grupos/' in request.path %}aria-current="page"{% endif %}>Perfis</a>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+    <div class="sidebar-account">
+      <form method="post" action="{% url 'logout' %}" data-confirm-submit="Tem certeza de que deseja sair?">
+        {% csrf_token %}
+        <button type="submit">Sair</button>
+      </form>
+      <a class="nav-user" href="{% url 'support' %}">Suporte</a>
+    </div>
+  </nav>
+</aside>

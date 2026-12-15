@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Relatórios por setor | GEPEI
 {% endblock %}
 {% block content %}
@@ -20,8 +21,8 @@
 <p class="form-hint">A consolidação salva uma cópia dos dados do setor para o período escolhido. O relatório consolidado fica disponível para consulta.</p>
 <form method="post" class="activity-form">{% csrf_token %}{% for field in consolidation_form %}{% include "core/_form_field.html" with field=field %}{% endfor %}{% if consolidation_form.non_field_errors %}<div class="field-error">{{ consolidation_form.non_field_errors }}</div>{% endif %}<div class="form-buttons"><button type="submit" class="button button-primary">Consolidar relatório</button></div></form>
 </dialog>
-<script>(function(){var dialog=document.getElementById('quarterly-consolidation');document.querySelectorAll('[data-consolidate-unit]').forEach(function(button){button.addEventListener('click',function(){dialog.querySelector('[name="unit"]').value=button.dataset.consolidateUnit;dialog.showModal();});});dialog.querySelectorAll('[data-close-consolidation]').forEach(function(button){button.addEventListener('click',function(){dialog.close();});});if(dialog.hasAttribute('data-open-on-load')){dialog.showModal();}window.addEventListener('pageshow',function(event){if(event.persisted){window.location.reload();return;}if(dialog.open&&!dialog.hasAttribute('data-open-on-load')){dialog.close();}});}());</script>
+<script src="{% static 'js/pages/quarterly-report-overview.js' %}"></script>
 {% endif %}
 {% endblock %}
 
-{% block extra_script %}{% include "core/_quarterly_report_delete_script.html" %}{% endblock %}
+{% block extra_script %}<script src="{% static 'js/pages/quarterly-report-delete-script.js' %}"></script>{% endblock %}

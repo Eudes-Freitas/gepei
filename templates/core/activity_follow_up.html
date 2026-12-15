@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Acompanhamento da atividade | GEPEI{% endblock %}
 {% block content %}
 <div class="workspace-page" id="inicio">
@@ -49,13 +50,13 @@
               {% if evidence.reference %}<small>Referência: {{ evidence.reference }}</small>{% endif %}
               {% if evidence.url %}<a href="{{ evidence.url }}" target="_blank" rel="noopener">Abrir link da evidência</a>{% endif %}
               {% if evidence.attachment %}{% if not evidence.attachment_available %}<small class="field-error">Arquivo indisponível no servidor. Restaure o original ou anexe-o novamente.</small>{% endif %}{% endif %}
-              </div><div class="record-actions">{% if evidence.attachment %}<a class="icon-button record-action" href="{% url 'evidence_file' action.id activity.id evidence.id %}" target="_blank" rel="noopener" title="Visualizar documento da evidência" aria-label="Visualizar documento da evidência">{% include "core/_record_icon.html" with icon="view" %}</a>{% endif %}{% if perms.core.change_activityevidence and not request.read_only_other_unit %}<a class="icon-button record-action" href="?editar_evidencia={{ evidence.pk }}#evidencias" title="Editar evidência" aria-label="Editar evidência">{% include "core/_record_icon.html" with icon="edit" %}</a>{% endif %}{% if perms.core.delete_activityevidence and not request.read_only_other_unit %}<form method="post" onsubmit="return confirm('Remover esta evidência?');">{% csrf_token %}<input type="hidden" name="operation" value="delete_evidence"><input type="hidden" name="evidence_id" value="{{ evidence.pk }}"><button type="submit" class="icon-button record-action text-danger" title="Remover evidência" aria-label="Remover evidência">{% include "core/_record_icon.html" with icon="delete" %}</button></form>{% endif %}</div>
+              </div><div class="record-actions">{% if evidence.attachment %}<a class="icon-button record-action" href="{% url 'evidence_file' action.id activity.id evidence.id %}" target="_blank" rel="noopener" title="Visualizar documento da evidência" aria-label="Visualizar documento da evidência">{% include "core/_record_icon.html" with icon="view" %}</a>{% endif %}{% if perms.core.change_activityevidence and not request.read_only_other_unit %}<a class="icon-button record-action" href="?editar_evidencia={{ evidence.pk }}#evidencias" title="Editar evidência" aria-label="Editar evidência">{% include "core/_record_icon.html" with icon="edit" %}</a>{% endif %}{% if perms.core.delete_activityevidence and not request.read_only_other_unit %}<form method="post" data-confirm-submit="Remover esta evidência?">{% csrf_token %}<input type="hidden" name="operation" value="delete_evidence"><input type="hidden" name="evidence_id" value="{{ evidence.pk }}"><button type="submit" class="icon-button record-action text-danger" title="Remover evidência" aria-label="Remover evidência">{% include "core/_record_icon.html" with icon="delete" %}</button></form>{% endif %}</div>
               {% if editing_evidence.pk == evidence.pk %}
               <form method="post" enctype="multipart/form-data" class="activity-form record-editor">{% csrf_token %}
                 <input type="hidden" name="operation" value="edit_evidence"><input type="hidden" name="evidence_id" value="{{ evidence.pk }}">
                 {% for field in edit_evidence_form %}{% include "core/_form_field.html" with field=field %}{% endfor %}
                 {{ edit_evidence_form.non_field_errors }}
-                <div class="form-buttons"><button type="submit" class="button button-primary">Salvar alterações</button>{% if evidence.attachment %}<button type="submit" class="button button-danger" formnovalidate onclick="if (!confirm('Remover esta evidência cadastrada?')) return false; this.form.elements.operation.value='delete_evidence';">Remover evidência</button>{% endif %}<a class="button button-secondary" href="{% url 'activity_follow_up' action.pk activity.pk %}#evidencias">Cancelar</a></div>
+                <div class="form-buttons"><button type="submit" class="button button-primary">Salvar alterações</button>{% if evidence.attachment %}<button type="submit" class="button button-danger" formnovalidate data-confirm-operation="delete_evidence" data-confirm-message="Remover esta evidência cadastrada?">Remover evidência</button>{% endif %}<a class="button button-secondary" href="{% url 'activity_follow_up' action.pk activity.pk %}#evidencias">Cancelar</a></div>
               </form>{% endif %}
             </div>
           {% endfor %}
@@ -65,7 +66,7 @@
         <summary>Adicionar evidência</summary>
         <p class="form-hint">Para links e referências ao SEI, informe a URL. Para os demais tipos, anexe o arquivo da evidência.</p>
         <form method="post" enctype="multipart/form-data" class="activity-form">{% csrf_token %}<input type="hidden" name="operation" value="add_evidence">{% for field in evidence_form %}<div class="form-field">{{ field.label_tag }}{{ field }}{% if field.errors %}<small class="field-error">{{ field.errors|striptags }}</small>{% endif %}</div>{% endfor %}{% if evidence_form.non_field_errors %}<small class="field-error">{{ evidence_form.non_field_errors|striptags }}</small>{% endif %}<button class="button button-primary" type="submit">Registrar evidência</button></form>
-      </details><script>(function(){document.querySelectorAll('#evidencias form.activity-form').forEach(function(form){var type=form.querySelector('select[name$="-evidence_type"]');var url=form.querySelector('[name$="-url"]');var attachment=form.querySelector('[name$="-attachment"]');var reference=form.querySelector('[name$="-reference"]');var operation=form.querySelector('[name="operation"]');if(!type||!url||!attachment){return;}var urlField=url.closest('.form-field');var attachmentField=attachment.closest('.form-field');var referenceField=reference&&reference.closest('.form-field');function update(){var usesUrl=type.value==='LINK'||type.value==='SEI';urlField.hidden=!usesUrl;attachmentField.hidden=usesUrl;if(referenceField){referenceField.hidden=type.value!=='SEI';}url.required=usesUrl;attachment.required=!usesUrl&&operation&&operation.value==='add_evidence';}type.addEventListener('change',update);update();});}());</script>{% endif %}{% endif %}
+      </details><script src="{% static 'js/pages/activity-evidence.js' %}"></script>{% endif %}{% endif %}
     </article>
 
     <article class="panel follow-up-panel" id="impedimentos" data-activity-section="impedimentos">
@@ -101,67 +102,10 @@
 
   </section>
   <div class="form-buttons activity-save-actions"><button class="button button-primary" type="button" id="save-activity-cards">Salvar alterações da atividade</button></div>
-  <script>(function(){
-    var button=document.getElementById('save-activity-cards');
-    var operations=['add_blocker','edit_blocker','add_evidence','edit_evidence'];
-    var changed=new Set();
-    document.querySelectorAll('.follow-up-grid form').forEach(function(form){
-      var operation=form.querySelector('[name="operation"]');
-      if(!operation||!operations.includes(operation.value))return;
-      form.addEventListener('input',function(){changed.add(form);});
-      form.addEventListener('change',function(){changed.add(form);});
-    });
-    button.addEventListener('click',async function(event){
-      var forms=Array.from(changed).filter(function(form){return form.isConnected&&form.querySelector('[name="operation"]');}).sort(function(a,b){return operations.indexOf(a.querySelector('[name="operation"]').value)-operations.indexOf(b.querySelector('[name="operation"]').value);});
-
-      event.preventDefault();
-      if(!forms.length)return;
-      button.disabled=true;
-      try{
-        for(var form of forms.slice(0,-1)){
-          if(form.hasAttribute('data-blocker-form')&&!form.querySelector('[data-blocker-choice]').value)continue;
-          if(!form.reportValidity())return;
-          var response=await fetch(form.action||location.href,{method:'POST',body:new FormData(form),credentials:'same-origin'});
-          if(!response.ok||!response.redirected){document.open();document.write(await response.text());document.close();return;}
-        }
-        var finalForm=forms[forms.length-1];
-        if(finalForm.hasAttribute('data-blocker-form')&&!finalForm.querySelector('[data-blocker-choice]').value)return;
-        if(!finalForm.reportValidity())return;
-        finalForm.requestSubmit();
-      }finally{button.disabled=false;}
-    });
-  }());</script>
-<script>
-  (function () {
-    var links = document.querySelectorAll('.activity-workspace-nav a');
-    var sections = document.querySelectorAll('[data-activity-section]');
-    function show(name) {
-      sections.forEach(function (section) {
-        section.hidden = section.dataset.activitySection !== name;
-      });
-      var selected = document.querySelector('.activity-workspace-nav a[href=\"#' + name + '\"]');
-      links.forEach(function (link) {
-        if (link === selected) { link.setAttribute('aria-current', 'true'); }
-        else { link.removeAttribute('aria-current'); }
-      });
-      var section = document.getElementById(name);
-      if (section && section.tagName === 'DETAILS') { section.open = true; }
-    }
-    links.forEach(function (link) {
-      link.addEventListener('click', function (event) {
-        event.preventDefault();
-        var name = link.getAttribute('href').slice(1);
-        history.replaceState(null, '', '#' + name);
-        show(name);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      });
-    });
-    var initial = location.hash ? location.hash.slice(1) : 'execucao';
-    show(document.getElementById(initial)?.dataset.activitySection || 'execucao');
-  }());
-</script>
-<script>(function(){document.querySelectorAll('[name$="has_expected_resolution"]').forEach(function(toggle){var form=toggle.closest('form'),date=form&&form.querySelector('[name$="expected_resolution_date"]'),field=date&&date.closest('.form-field');function update(){var yes=toggle.value==='sim';if(field){field.hidden=!yes;}if(date){date.required=yes;if(!yes){date.value='';}}}toggle.addEventListener('change',update);update();});}());</script>
-<script>(function(){var form=document.querySelector('[data-blocker-form]');if(!form)return;var choice=form.querySelector('[data-blocker-choice]'),details=form.querySelector('[data-blocker-details]'),submit=form.querySelector('[data-blocker-submit]');function update(){var yes=choice.value==='sim';details.hidden=!yes;submit.hidden=!yes;details.querySelectorAll('input,select,textarea').forEach(function(field){field.disabled=!yes;});}choice.addEventListener('change',update);update();form.addEventListener('submit',function(event){if(!choice.value){event.preventDefault();}});}());</script>
+  <script src="{% static 'js/pages/activity-save.js' %}"></script>
+<script src="{% static 'js/pages/activity-sections.js' %}"></script>
+<script src="{% static 'js/pages/blocker-date.js' %}"></script>
+<script src="{% static 'js/pages/blocker-choice.js' %}"></script>
 </div>
 {% endblock %}
 

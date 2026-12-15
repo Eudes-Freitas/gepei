@@ -1,0 +1,61 @@
+/* PESP: o modo noturno deve prevalecer sobre os tokens verdes do tema. */
+html[data-theme="dark"] body.theme-pesp {
+  --blue-950:#f0fff5; --blue-900:#d8f5e4; --blue-700:#8de0ad; --blue-100:#183b2d;
+  --accent:#2f8f63; --accent-dark:#267650; --border:#3f6854; --background:#0b1320;
+  background:#0b1320 !important; color:#fff !important;
+}
+html[data-theme="dark"] body.theme-pesp .page-heading h1,
+html[data-theme="dark"] body.theme-pesp .page-heading p,
+html[data-theme="dark"] body.theme-pesp .back-link,
+html[data-theme="dark"] body.theme-pesp .strategy-action-copy p,
+html[data-theme="dark"] body.theme-pesp .strategy-action-copy small { color:#fff !important; }
+html[data-theme="dark"] body.theme-pesp .dashboard-filters,
+html[data-theme="dark"] body.theme-pesp .strategy-dimension,
+html[data-theme="dark"] body.theme-pesp .strategy-objective,
+html[data-theme="dark"] body.theme-pesp .strategy-project { background:#131d2e !important; color:#fff !important; border-color:#364965 !important; }
+html[data-theme="dark"] body.theme-pesp .strategy-dimension > summary { background:var(--dim); color:white; }
+html[data-theme="dark"] body.theme-pesp .strategy-dimension .strategy-objective { border-left-color:var(--dim) !important; }
+
+/* PEI: contraste completo no tema noturno. */
+html[data-theme="dark"] body:not(.theme-pesp) .dashboard-filters,
+html[data-theme="dark"] body:not(.theme-pesp) .panel,
+html[data-theme="dark"] body:not(.theme-pesp) .dx-card,
+html[data-theme="dark"] body:not(.theme-pesp) .strategy-dimension,
+html[data-theme="dark"] body:not(.theme-pesp) .strategy-objective,
+html[data-theme="dark"] body:not(.theme-pesp) .strategy-project,
+html[data-theme="dark"] body:not(.theme-pesp) .record-card,
+html[data-theme="dark"] body:not(.theme-pesp) .risk-summary,
+html[data-theme="dark"] body:not(.theme-pesp) .risk-action-nav {
+  background: #131d2e !important;
+  color: #fff !important;
+  border-color: #364965 !important;
+}
+html[data-theme="dark"] body:not(.theme-pesp) .objective-content,
+html[data-theme="dark"] body:not(.theme-pesp) .results-contents,
+html[data-theme="dark"] body:not(.theme-pesp) .financial-summary,
+html[data-theme="dark"] body:not(.theme-pesp) .risk-summary-line {
+  background: #0b1320 !important;
+  color: #fff !important;
+  border-color: #364965 !important;
+}
+html[data-theme="dark"] body:not(.theme-pesp) h1,
+html[data-theme="dark"] body:not(.theme-pesp) h2,
+html[data-theme="dark"] body:not(.theme-pesp) h3,
+html[data-theme="dark"] body:not(.theme-pesp) h4,
+html[data-theme="dark"] body:not(.theme-pesp) p,
+html[data-theme="dark"] body:not(.theme-pesp) li,
+html[data-theme="dark"] body:not(.theme-pesp) td,
+html[data-theme="dark"] body:not(.theme-pesp) th,
+html[data-theme="dark"] body:not(.theme-pesp) strong,
+html[data-theme="dark"] body:not(.theme-pesp) small { color:#fff; }
+html[data-theme="dark"] body:not(.theme-pesp) .muted-text,
+html[data-theme="dark"] body:not(.theme-pesp) .form-hint,
+html[data-theme="dark"] body:not(.theme-pesp) .panel-subtitle,
+html[data-theme="dark"] body:not(.theme-pesp) dt { color:#cbd5e1 !important; }
+html[data-theme="dark"] body:not(.theme-pesp) .strategy-dimension > summary,
+html[data-theme="dark"] body:not(.theme-pesp) .disclosure-blue-heading,
+html[data-theme="dark"] body:not(.theme-pesp) .indicator-reference > summary {
+  background: #1e4160 !important;
+  color: #fff !important;
+  border-color: #6b9ac2 !important;
+}

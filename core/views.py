@@ -1,4 +1,5 @@
 from calendar import monthrange
+from collections import defaultdict
 
 import unicodedata
 import re
@@ -739,32 +740,30 @@ def pei_overview(request):
             if action.artifact_id not in groups:
                 groups[action.artifact_id] = {"item": action.artifact, "alineas": []}
             groups[action.artifact_id]["alineas"].append(action)
-        from .pesp_data import ALINEAS_POR_META, METAS_POR_ACAO
+        # Metas ligadas à Ação Estratégica pela ficha do indicador; o eixo vem do próprio indicador.
+        targets_by_action = defaultdict(list)
+        pesp_targets = StrategicTarget.objects.filter(artifact__plan=plan).prefetch_related("indicators__artifacts").order_by("code")
+        for target in pesp_targets:
+            for indicator in target.indicators.all():
+                linked = list(indicator.artifacts.all())
+                for axis_artifact in (a for a in linked if a.artifact_type == PlanArtifact.ArtifactType.AXIS):
+                    for artifact in linked:
+                        key = (artifact.pk, axis_artifact.pk)
+                        if artifact.artifact_type == PlanArtifact.ArtifactType.ACTION and target not in targets_by_action[key]:
+                            targets_by_action[key].append(target)
 
         axes = []
         assigned = set()
         for axis in plan.artifacts.filter(artifact_type=PlanArtifact.ArtifactType.AXIS).order_by("code"):
-            targets = sorted(axis.targets.prefetch_related("indicators"), key=lambda target: target.code)
             matches = []
             for group in groups.values():
                 item = group["item"]
-                rows = {action.code: {"action": action, "targets": []} for action in group["alineas"]}
-                shared_targets = []
-                linked = False
-                for target in targets:
-                    number = target.code.removeprefix("Meta ")
-                    if not number.isdigit() or int(number) not in METAS_POR_ACAO.get(item.code, ()):
-                        continue
-                    linked = True
-                    letter = ALINEAS_POR_META.get(item.code, {}).get(int(number))
-                    if letter is None:
-                        shared_targets.append(target)
-                    elif row := rows.get(f"{item.code}.{letter}"):
-                        row["targets"].append(target)
-                if linked:
-                    matches.append({**group, "rows": rows.values(), "targets": shared_targets,
-                                    "anchor_suffix": f"-{axis.pk}" if item.pk in assigned else ""})
-                    assigned.add(item.pk)
+                targets = targets_by_action.get((item.pk, axis.pk))
+                if not targets:
+                    continue
+                matches.append({**group, "targets": targets,
+                                "anchor_suffix": f"-{axis.pk}" if item.pk in assigned else ""})
+                assigned.add(item.pk)
             axes.append({"axis": axis, "actions": matches})
         remaining = [group for pk, group in groups.items() if pk not in assigned]
         if remaining:
@@ -780,10 +779,14 @@ def pei_overview(request):
             "expand_pesp_action": focused_action.isdigit() or focused_item.isdigit(),
         })
 
+    visible_targets = StrategicTarget.objects.none()
+    if request.user.has_perm("core.view_strategictarget"):
+        visible_targets = _scoped_targets(request.user, [plan], selected_unit).prefetch_related(None).prefetch_related("indicators")
     artifacts = list(
         PlanArtifact.objects.filter(plan__in=plans.filter(pk=selected_plan) if selected_plan.isdigit() else plans)
         .select_related("parent", "parent__parent")
-        .prefetch_related("targets", "indicators", "critical_success_factors")
+        .prefetch_related("targets", "indicators", "critical_success_factors",
+                          Prefetch("targets", queryset=visible_targets, to_attr="visible_targets"))
         .order_by("id")
     )
     actions = list(

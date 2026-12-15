@@ -40,3 +40,9 @@ def progress_bar(value, css_class="progress-track"):
         progress_color(percent),
         f"{percent:.2f}",
     )
+
+
+@register.filter
+def decimal_br(value):
+    """Mostra o valor como publicado no plano, com vírgula decimal: 28.6 → 28,6."""
+    return "" if value is None else str(value).replace(".", ",")

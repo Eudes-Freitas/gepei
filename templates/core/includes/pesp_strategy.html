@@ -9,27 +9,25 @@
           <summary>
             <span class="objective-code">{{ group.item.code }}</span>
             <strong>{{ group.item.title }}</strong>
-            <span class="objective-counts">{{ group.alineas|length }} alínea{{ group.alineas|length|pluralize }}</span>
+            <span class="objective-counts">{% if group.targets %}{{ group.targets|length }} meta{{ group.targets|length|pluralize }} · {% endif %}{{ group.alineas|length }} alínea{{ group.alineas|length|pluralize }}</span>
           </summary>
           <div class="objective-content">
+            {% if group.targets %}
+              <section class="pesp-targets" aria-label="Metas da {{ group.item.code }}">
+                <h4>Metas e indicadores da {{ group.item.code }}</h4>
+                {% for target in group.targets %}
+                  {% include "core/includes/pesp_target_card.html" %}
+                {% endfor %}
+              </section>
+            {% endif %}
             <section class="strategy-project" aria-label="Alíneas de {{ group.item.code }}">
               <div class="strategy-project-heading"><div><h4>Alíneas</h4></div></div>
               <div class="strategy-actions">
-                {% for row in group.rows %}
-                  {% include "core/includes/strategic_action_row.html" with action=row.action is_alinea=True anchor_suffix=group.anchor_suffix pesp_targets=row.targets %}
-                {% empty %}
-                  {% for alinea in group.alineas %}
-                    {% include "core/includes/strategic_action_row.html" with action=alinea is_alinea=True anchor_suffix=group.anchor_suffix %}
-                  {% endfor %}
+                {% for alinea in group.alineas %}
+                  {% include "core/includes/strategic_action_row.html" with action=alinea is_alinea=True anchor_suffix=group.anchor_suffix %}
                 {% endfor %}
               </div>
             </section>
-            {% if group.targets %}
-              <h4>Metas da {{ group.item.code }}</h4>
-              {% for target in group.targets %}
-                {% include "core/includes/pesp_target.html" %}
-              {% endfor %}
-            {% endif %}
           </div>
         </details>
       {% empty %}

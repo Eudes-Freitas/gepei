@@ -1,0 +1,10 @@
+<p><strong>{{ target.code|default:"Meta" }}</strong>{% if target.code %} ·{% endif %} {{ target.description }}</p>
+{% if not hide_indicators %}
+<ul class="pesp-target-indicators" aria-label="Indicadores da meta">
+  {% for indicator in target.indicators.all %}
+    <li>Indicador: {{ indicator.name }}</li>
+  {% empty %}
+    <li>Sem indicador vinculado.</li>
+  {% endfor %}
+</ul>
+{% endif %}

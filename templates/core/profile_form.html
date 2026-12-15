@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Minha conta | GEPEI{% endblock %}
 {% block content %}
   <a class="back-link" href="{% url 'dashboard' %}">← Voltar</a>
@@ -25,14 +26,6 @@
     </form>
   </section>
 {% endblock %}
-{% block extra_script %}<script>
-  (function () {
-    var toggle = document.getElementById('dark-theme-toggle');
-    if (!toggle) return;
-    toggle.checked = document.documentElement.dataset.theme === 'dark';
-    toggle.addEventListener('change', function () {
-      document.documentElement.dataset.theme = toggle.checked ? 'dark' : 'light';
-      try { localStorage.setItem('gepei:theme', toggle.checked ? 'dark' : 'light'); } catch (error) {}
-    });
-  }());
-</script>{% endblock %}
+{% block extra_script %}
+<script src="{% static 'js/pages/profile-form.js' %}"></script>
+{% endblock %}

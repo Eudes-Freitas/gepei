@@ -1,9 +1,0 @@
-<details class="strategy-objective">
-  <summary><strong>{{ target.code }} · {{ target.description }}</strong></summary>
-  <div class="objective-content">
-    {% for indicator in target.indicators.all %}
-      <h4>{{ indicator.name }}</h4>
-      {% include "core/_indicator_reference.html" with reference=indicator.reference_parameters %}
-    {% endfor %}
-  </div>
-</details>

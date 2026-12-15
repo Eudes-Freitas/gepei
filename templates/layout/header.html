@@ -1,0 +1,12 @@
+<header class="portal-header">
+  <a class="brand" href="{% url 'dashboard' %}">
+    GEPEI
+    {% if active_plan %}<span class="brand-plan">{{ active_plan.acronym }}</span>{% endif %}
+  </a>
+  {% if user.is_authenticated %}
+        <a class="portal-account{% if request.path == '/minha-conta/' %} nav-active{% endif %}" href="{% url 'profile_edit' %}" title="Minha conta">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>
+          <span>{{ user.first_name|default:user.username }}</span>
+        </a>
+  {% endif %}
+</header>

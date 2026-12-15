@@ -6,6 +6,17 @@
   </summary>
   <div class="objective-content">
     {% if objective.responsible_units %}<p class="objective-responsible-units"><strong>Setores responsáveis:</strong> {{ objective.responsible_units|join:", " }}</p>{% endif %}
+    {% if objective.artifact.visible_targets %}
+      <section aria-label="Metas do objetivo">
+        {% for target in objective.artifact.visible_targets %}
+          {% if perms.core.view_indicator %}
+            {% include "core/includes/strategy_target.html" %}
+          {% else %}
+            {% include "core/includes/strategy_target.html" with hide_indicators=True %}
+          {% endif %}
+        {% endfor %}
+      </section>
+    {% endif %}
     <div class="objective-toolbar"><a href="{% url 'indicator_overview' %}?plan={{ objective.artifact.plan_id }}&amp;objective={{ objective.artifact.id }}{% if selected_unit %}&amp;unit={{ selected_unit }}{% endif %}">Ver metas e indicadores deste objetivo →</a></div>
     {% for project in objective.projects %}
       <section class="strategy-project">

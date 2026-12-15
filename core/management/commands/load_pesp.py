@@ -32,11 +32,21 @@ def load_targets(plan):
                 plan=plan, code=f"Eixo {row['Eixo']}", artifact_type=PlanArtifact.ArtifactType.AXIS,
                 defaults={"title": row["Título do eixo"]},
             )
-            target, _ = StrategicTarget.objects.update_or_create(
-                artifact=axis, code=f"Meta {number:02d}",
-                defaults={"description": row["Enunciado"], "unit_of_measure": row["Unidade"],
-                          "target_value": row["2031"], "reference_period": "2031"},
-            )
+            # A ficha do indicador vincula a meta à Ação Estratégica, não às alíneas.
+            actions = [
+                PlanArtifact.objects.get(plan=plan, code=f"AE {int(code):02d}", artifact_type=PlanArtifact.ArtifactType.ACTION)
+                for code in row["Ações estratégicas"].split(",")
+            ]
+            code = f"Meta {number:02d}"
+            fields = {"artifact": actions[0], "action": None, "description": row["Enunciado"],
+                      "unit_of_measure": row["Unidade"], "target_value": row["2031"], "reference_period": "2031"}
+            target = StrategicTarget.objects.filter(artifact__plan=plan, code=code).order_by("pk").first()
+            if target is None:
+                target = StrategicTarget.objects.create(code=code, **fields)
+            else:
+                for field, value in fields.items():
+                    setattr(target, field, value)
+                target.save()
             period = row["Período da base"]
             base_year = 2024 if number == 10 else int(period)
             projections = {str(year): row[str(year)].replace(",", ".") or None for year in range(2022, 2032)}
@@ -53,8 +63,8 @@ def load_targets(plan):
                           "unit_of_measure": row["Unidade"], "reference_parameters": reference,
                           "direction": Indicator.Direction.LOWER_IS_BETTER if lower else Indicator.Direction.HIGHER_IS_BETTER},
             )
-            indicator.artifacts.add(axis)
-            indicator.targets.add(target)
+            indicator.artifacts.set([axis, *actions])
+            indicator.targets.set([target])
 
 
 class Command(BaseCommand):

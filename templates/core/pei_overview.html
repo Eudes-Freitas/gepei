@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Planos | GEPEI{% endblock %}
 {% block content %}
   <a class="back-link" href="{% url 'dashboard' %}">← Voltar</a>
@@ -78,19 +79,5 @@
 {% endblock %}
 
 {% block extra_script %}
-<script>
-(function () {
-  function revealSelection() {
-    var target = document.getElementById(window.location.hash.slice(1));
-    if (!target) { return; }
-    for (var node = target; node; node = node.parentElement) {
-      if (node.tagName === 'DETAILS') { node.open = true; }
-    }
-    target.scrollIntoView({ block: 'center' });
-    target.focus({ preventScroll: true });
-  }
-  revealSelection();
-  window.addEventListener('hashchange', revealSelection);
-}());
-</script>
+<script src="{% static 'js/pages/pei-overview.js' %}"></script>
 {% endblock %}

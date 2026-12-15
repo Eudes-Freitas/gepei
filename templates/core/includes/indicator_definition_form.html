@@ -1,0 +1,8 @@
+{% if definition_form %}
+<form class="activity-form" data-inline-indicator-form action="{% url 'indicator_detail' indicator.pk %}" method="post" hidden>
+  {% csrf_token %}<input type="hidden" name="operation" value="edit_definition"><input type="hidden" name="inline" value="1">
+  {% for field in definition_form %}{% include "core/_form_field.html" with field=field %}{% endfor %}
+  <p class="field-error" data-inline-error role="alert" hidden></p>
+  <div class="form-buttons"><button class="button button-primary" type="submit">Salvar ficha</button><button class="button button-secondary" type="button" data-cancel-indicator>Cancelar</button></div>
+</form>
+{% endif %}

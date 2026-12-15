@@ -135,25 +135,3 @@ OBJECTIVES = {'I': 'reduzir homicídios e outros crimes violentos letais, especi
          'segurança pública, mediante a criação de sistema de órgãos colegiados',
  'XX': 'reforçar o papel de gestora da Secretaria de Estado da Segurança Pública e da Defesa Social (SESED) e '
        'implementar estratégias de gestão para resultados no SISPRN'}
-
-# Campo "Ação Estratégica do PESP/RN" das fichas dos indicadores, pp. 103–136.
-# A Meta 9 usa a numeração da ficha, onde o título da AE 03 diverge do cadastro.
-METAS_POR_ACAO = {
-    "AE 01": (1, 2, 3, 4, 5, 6, 7, 8),
-    "AE 02": (9,), "AE 03": (9,), "AE 05": (10, 16),
-    "AE 07": (11, 12, 13), "AE 08": (14,), "AE 09": (15,),
-    "AE 10": (16,), "AE 11": (17, 18), "AE 12": (19,),
-    "AE 15": (20,), "AE 16": (21,),
-}
-
-# Encaixes temáticos de apresentação. As fichas identificam a AE, sem letra.
-ALINEAS_POR_META = {
-    "AE 01": {1: "a", 6: "j", 7: "h", 8: "i"},
-    "AE 03": {9: "a"},
-    "AE 05": {16: "e"},
-    "AE 07": {11: "i"},
-    "AE 08": {14: "a"},
-    "AE 09": {15: "d"},
-    "AE 12": {19: "e"},
-    "AE 16": {21: "c"},
-}

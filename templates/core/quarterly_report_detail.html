@@ -50,63 +50,9 @@
 {% if can_manage_report %}{% include "core/_quarterly_report_delete.html" %}{% endif %}
 {% endblock %}
 {% block extra_script %}
-{% include "core/_quarterly_report_delete_script.html" %}
+<script src="{% static 'js/pages/quarterly-report-delete-script.js' %}"></script>
 <script src="{% static 'vendor/highcharts.js' %}"></script>
-<script>(function(){
-  document.querySelectorAll('details.quarterly-report-block').forEach(function(section){section.open=false;});
-  document.querySelectorAll('[data-report-chart]').forEach(function(box){
-    var data=JSON.parse(document.getElementById(box.dataset.source).textContent);
-    var resultData=data.result.map(function(point,index){return index===0?{y:point.y,marker:{symbol:'diamond',radius:7,lineWidth:2,lineColor:'#16839a',fillColor:'#fff'}}:point;});
-    var series=[{name:'Resultado aferido',data:resultData,color:'#27a8f2',dataLabels:{enabled:true,format:'{y}',y:18,style:{fontSize:'10px',fontWeight:'600',textOutline:'none',color:'#1463a7'}}}];
-    if(data.expected.some(function(value){return value!==null;})){series.push({name:'Meta do período',data:data.expected,color:'#697586',dashStyle:'ShortDash',dataLabels:{enabled:true,format:'{y}',y:-10,style:{fontSize:'10px',fontWeight:'600',textOutline:'none',color:'#4b5563'}}});}
-    Highcharts.chart(box,{chart:{type:'line',height:300},title:{text:'Evolução do indicador',align:'left',style:{fontSize:'14px',fontWeight:'700'}},credits:{enabled:false},xAxis:{categories:data.categories,title:{text:'Fim do período de aferição'}},yAxis:{title:{text:'Valor'}},tooltip:{shared:true,valueDecimals:2},series:series,lang:{decimalPoint:',',thousandsSep:'.'}});
-  });
-  document.querySelectorAll('.quarterly-report-summary a,.report-section-map a').forEach(function(link){link.addEventListener('click',function(event){if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey){return;}var target=document.querySelector(link.hash);if(target){event.preventDefault();if(target.tagName.toLowerCase()==='details'){target.open=true;}history.replaceState(null,'',link.hash);target.scrollIntoView({behavior:'smooth',block:'start'});}});});
-  var initial=document.querySelector(location.hash);
-  if(initial && initial.tagName.toLowerCase()==='details'){initial.open=true;}
-}());</script>
-<script>(function(){
-  var objectivePanel=document.getElementById('objetivos');
-  var indicatorPanel=document.getElementById('metas');
-  if(!objectivePanel || !indicatorPanel){return;}
-  var cards=Array.from(indicatorPanel.querySelectorAll(':scope > .unified-result-section'));
-  if(!cards.length){return;}
-  var objectives={};
-  cards.forEach(function(card){
-    var ref=card.querySelector('.report-objective-reference');
-    var code=ref ? ref.textContent.trim() : 'Objetivo não identificado';
-    var key=code || 'Objetivo não identificado';
-    (objectives[key]||(objectives[key]=[])).push(card);
-  });
-  var panel=document.createElement('section');
-  panel.className='panel quarterly-report-block report-theme-indicators unified-objectives-panel';
-  panel.id='objetivos-metas';
-  panel.innerHTML='<h2>{% if active_plan.plan_type == "PESP" %}Ações estratégicas e metas{% else %}Objetivos estratégicos e metas{% endif %}</h2>';
-  Object.keys(objectives).forEach(function(name){
-    var group=document.createElement('section');
-    group.className='objective-meta-group';
-    group.innerHTML='<h3 class="objective-group-title">'+name+'</h3>';
-    objectives[name].forEach(function(card){
-      var details=document.createElement('details');
-      details.className='objective-meta-item '+Array.from(card.classList).filter(function(name){return name.indexOf('indicator-status-')===0;}).join(' ');
-      details.open=true;
-      var title=card.querySelector('.indicator-result-title');
-      var summary=document.createElement('summary');
-      summary.textContent=title ? title.textContent.trim() : 'Meta e indicador';
-      details.appendChild(summary);
-      details.appendChild(card);
-      group.appendChild(details);
-    });
-    panel.appendChild(group);
-  });
-  indicatorPanel.parentNode.insertBefore(panel, indicatorPanel);
-  objectivePanel.hidden=true;
-  indicatorPanel.hidden=true;
-}());</script>
-<script>(function(){
-  var map=document.querySelector('.report-section-map');
-  if(!map){return;}
-  var objectives=Array.from(map.querySelectorAll('.report-map-objectives > li'));
-  var targets=Array.from(map.querySelectorAll('.report-map-subitems > li')).filter(function(entry){return entry.querySelector('a');});
-}());</script>
+<script src="{% static 'js/pages/report-sections.js' %}"></script>
+<script src="{% static 'js/pages/report-objectives.js' %}" data-heading='{% if active_plan.plan_type == "PESP" %}Ações estratégicas e metas{% else %}Objetivos estratégicos e metas{% endif %}'></script>
+<script src="{% static 'js/pages/report-section-map.js' %}"></script>
 {% endblock %}

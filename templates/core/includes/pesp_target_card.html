@@ -1,0 +1,21 @@
+{% load progress %}
+<article class="pesp-target-card">
+  <p class="pesp-target-title"><strong>{{ target.code }}</strong> · {{ target.description }}</p>
+  {% for indicator in target.indicators.all %}
+    {% with reference=indicator.reference_parameters %}
+    <p class="pesp-target-indicator">Indicador: {{ indicator.name }}{% if reference.unit %} <span>({{ reference.unit }})</span>{% endif %}</p>
+    {% if reference.projections %}
+    <div class="responsive-table">
+      <table class="pesp-target-table">
+        <caption class="visually-hidden">Linha de base e projeções anuais de {{ indicator.name }}</caption>
+        <thead><tr><th scope="col">Linha de base{% if reference.baseline_period %} ({{ reference.baseline_period }}){% endif %}</th>{% for year in reference.projections %}<th scope="col">{{ year }}</th>{% endfor %}</tr></thead>
+        <tbody><tr><td class="pesp-target-baseline">{{ reference.baseline_text|default:"—" }}</td>{% for year, value in reference.projections.items %}<td>{% if value != None %}{{ value|decimal_br }}{% else %}—{% endif %}</td>{% endfor %}</tr></tbody>
+      </table>
+    </div>
+    {% if reference.source %}<small>{{ reference.source }}</small>{% endif %}
+    {% endif %}
+    {% endwith %}
+  {% empty %}
+    <p class="pesp-target-indicator">Sem indicador vinculado.</p>
+  {% endfor %}
+</article>

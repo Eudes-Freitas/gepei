@@ -5,127 +5,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}GEPEI{% endblock %}</title>
-  <link rel="stylesheet" href="{% static 'css/gepei.css' %}?v=20261201-colunas-metas">
-  <script>try { if (localStorage.getItem('gepei:theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (error) {}</script>
-  <script>
-    document.addEventListener('DOMContentLoaded', function () {
-      document.querySelectorAll('input[required], select[required], textarea[required]').forEach(function (field) {
-        if (!field.id) return;
-        var label = document.querySelector('label[for="' + CSS.escape(field.id) + '"]');
-        if (!label || label.querySelector('.required-marker')) return;
-        var marker = document.createElement('span');
-        marker.className = 'required-marker';
-        marker.textContent = ' *';
-        marker.setAttribute('aria-hidden', 'true');
-        label.appendChild(marker);
-      });
-    });
-    // Cancelamento nativo (Esc) não deve descartar um modal aberto.
-    document.addEventListener('cancel', function (event) {
-      if (event.target instanceof HTMLDialogElement) {
-        event.preventDefault();
-      }
-    }, true);
-
-    // Guarda a URL exata de origem ao entrar em outra tela.
-    document.addEventListener('click', function (event) {
-      var link = event.target.closest('a[href]');
-      if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.target || link.hasAttribute('download')) return;
-      var destination;
-      try { destination = new URL(link.href); } catch (error) { return; }
-      if (destination.origin !== location.origin) return;
-      var key = 'gepei:return:' + location.pathname;
-      if (link.classList.contains('back-link')) {
-        var previous;
-        try { previous = sessionStorage.getItem(key); } catch (error) { previous = null; }
-        if (!previous && document.referrer) {
-          try { var referrer = new URL(document.referrer); if (referrer.origin === location.origin && referrer.pathname !== location.pathname) previous = referrer.href; } catch (error) {}
-        }
-        if (previous) { event.preventDefault(); location.assign(previous); }
-        return;
-      }
-      if (destination.pathname !== location.pathname) {
-        try { sessionStorage.setItem('gepei:return:' + destination.pathname, location.href); } catch (error) {}
-      }
-    });
-
-    // Destaca filtros preenchidos, tanto após carregar uma URL filtrada quanto
-    // enquanto o usuário altera os campos antes de aplicar.
-    function updateActiveFilter(field) {
-      var label = field.closest('.dashboard-filters label');
-      if (!label || field.type === 'hidden') return;
-      label.classList.toggle('filter-active', field.type === 'checkbox' ? field.checked : Boolean(field.value));
-    }
-    document.addEventListener('DOMContentLoaded', function () {
-      document.querySelectorAll('.dashboard-filters select, .dashboard-filters input').forEach(function (field) {
-        updateActiveFilter(field);
-        field.addEventListener('change', function () { updateActiveFilter(field); });
-        field.addEventListener('input', function () { updateActiveFilter(field); });
-      });
-    });
-  </script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400..900;1,400..900&amp;display=swap">
+  {% include "layout/styles.html" %}
+  <script src="{% static 'js/theme-init.js' %}"></script>
+  <script src="{% static 'js/forms.js' %}" defer></script>
 </head>
 <body class="{% if user.is_authenticated %}app-shell{% endif %}{% if active_plan.plan_type == "PESP" %} theme-pesp{% endif %}">
+  {% include "layout/header.html" %}
   {% if user.is_authenticated %}
-    <button class="sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="false">Menu</button>
-    <div class="sidebar-backdrop" aria-hidden="true"></div>
+    {% include "layout/sidebar.html" %}
   {% endif %}
-  <header class="{% if user.is_authenticated %}sidebar{% else %}login-header{% endif %}"{% if user.is_authenticated %} id="sidebar"{% endif %}>
-    <a class="brand" href="{% url 'dashboard' %}">
-      GEPEI
-      {% if active_plan %}<span class="brand-plan">{{ active_plan.acronym }}</span>{% endif %}
-    </a>
-    {% if user.is_authenticated %}
-      <nav class="sidebar-nav" aria-label="Navegação principal">
-        {% if schema_v2_enabled %}<div class="nav-group"><div class="nav-group-title">Schema V2</div><div class="nav-links"><a href="{% url 'schema_v2_plan_items_page' %}">Itens de plano</a><a href="{% url 'schema_v2_reports_page' %}">Relatórios</a><a href="{% url 'schema_v2_status' %}">Status da migração</a></div></div>{% endif %}
-        <div class="nav-group">
-          <div class="nav-group-title">Visão estratégica</div>
-          <div class="nav-links">
-            <a href="{% url 'dashboard' %}" {% if request.path == '/' %}aria-current="page"{% endif %}>Painel executivo</a>
-            {% if perms.core.view_plan %}<a href="{% url 'pei_overview' %}" {% if '/pei/' in request.path %}aria-current="page"{% endif %}>Planos</a>{% endif %}
-          </div>
-        </div>
-        {% if perms.core.view_actionplan %}
-        <div class="nav-group">
-          <div class="nav-group-title">Implementação</div>
-          <div class="nav-links">
-            <a href="{% url 'action_plan_list' %}?view=list" {% if request.resolver_match.url_name == 'action_plan_list' and request.GET.view == 'list' %}aria-current="page"{% endif %}>Gestão dos Planos de Ação</a>
-          </div>
-        </div>
-        {% endif %}
-        {% if perms.core.view_risk or perms.core.view_strategictarget or perms.core.view_indicator or perms.core.view_reportcycle or perms.core.view_sectorreport or perms.core.view_quarterlysectorreport or perms.core.consolidate_quarterlysectorreport %}
-        <div class="nav-group">
-          <div class="nav-group-title">Monitoramento</div>
-          <div class="nav-links">
-            {% if perms.core.view_strategictarget or perms.core.view_indicator %}<a href="{% if perms.core.view_indicator %}{% url 'indicator_overview' %}{% else %}{% url 'target_overview' %}{% endif %}" {% if '/metas/' in request.path or '/indicadores/' in request.path %}aria-current="page"{% endif %}>Metas e indicadores</a>{% endif %}
-            {% if perms.core.view_reportcycle or perms.core.view_sectorreport or perms.core.view_quarterlysectorreport or perms.core.consolidate_quarterlysectorreport %}<a href="{% url 'report_cycle_overview' %}" {% if '/relatorios/' in request.path %}aria-current="page"{% endif %}>Relatórios</a>{% endif %}
-            {% if perms.core.view_risk %}<a href="{% url 'risk_overview' %}" {% if '/riscos/' in request.path %}aria-current="page"{% endif %}>Gestão de riscos</a>{% endif %}
-          </div>
-        </div>
-        {% endif %}
-        {% if perms.auth.view_user or perms.auth.view_group %}
-        <div class="nav-group">
-          <div class="nav-group-title">Usuários</div>
-          <div class="nav-links">
-            {% if perms.auth.view_user %}<a href="{% url 'user_list' %}" {% if '/usuarios/' in request.path and '/usuarios/grupos/' not in request.path %}aria-current="page"{% endif %}>Usuários</a>{% endif %}
-            {% if perms.auth.view_group %}<a href="{% url 'group_list' %}" {% if '/usuarios/grupos/' in request.path %}aria-current="page"{% endif %}>Perfis</a>{% endif %}
-          </div>
-        </div>
-        {% endif %}
-        <div class="sidebar-account">
-          <a class="nav-user{% if request.path == '/minha-conta/' %} nav-active{% endif %}" href="{% url 'profile_edit' %}" title="Minha conta">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>
-            <span>{{ user.first_name|default:user.username }}</span>
-          </a>
-          <form method="post" action="{% url 'logout' %}" onsubmit="return confirm('Tem certeza de que deseja sair?');">
-            {% csrf_token %}
-            <button type="submit">Sair</button>
-          </form>
-          <a class="nav-user" href="{% url 'support' %}">Suporte</a>
-        </div>
-      </nav>
-    {% endif %}
-  </header>
   <main class="container">
     {% if read_only_other_unit %}<div class="message message-info" role="status">Consulta de outra unidade: somente leitura. As alterações são permitidas apenas no seu setor.</div>{% endif %}
     {% if messages %}
@@ -135,78 +24,8 @@
     {% endif %}
     {% block content %}{% endblock %}
   </main>
-  <script>
-    var sidebarToggle = document.querySelector('.sidebar-toggle');
-    if (sidebarToggle) {
-      var mainContent = document.querySelector('main');
-      var compactLayout = window.matchMedia('(max-width: 900px)');
-      function setSidebarOpen(open) {
-        sidebarToggle.setAttribute('aria-expanded', String(open));
-        sidebarToggle.textContent = open ? 'Fechar menu' : 'Menu';
-        mainContent.inert = open;
-      }
-      sidebarToggle.addEventListener('click', function () {
-        setSidebarOpen(sidebarToggle.getAttribute('aria-expanded') !== 'true');
-      });
-      document.querySelector('.sidebar-backdrop').addEventListener('click', function () {
-        setSidebarOpen(false);
-        sidebarToggle.focus();
-      });
-      compactLayout.addEventListener('change', function () { setSidebarOpen(false); });
-      document.addEventListener('keydown', function (event) {
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        if (sidebarToggle.getAttribute('aria-expanded') === 'true') {
-          setSidebarOpen(false);
-          sidebarToggle.focus();
-          return;
-        }
-        var group = event.target.closest('.sidebar-nav .nav-group[open]');
-        if (group) {
-          group.open = false;
-          group.querySelector('summary').focus();
-        }
-      });
-    }
-    document.addEventListener('change', function (event) {
-      var form = event.target.closest('form.dashboard-filters:not([data-manual-submit])');
-      if (form && event.target.matches('select, input')) form.requestSubmit();
-    });
-    document.addEventListener('click', function (event) {
-      var riskButton = event.target.closest('[data-toggle-risk-legend]');
-      if (riskButton) {
-        event.preventDefault();
-        var section = riskButton.closest('.risk-legend');
-        var content = section && section.querySelector('#risk-legend-content');
-        if (!content) return;
-        var expanded = riskButton.getAttribute('aria-expanded') !== 'true';
-        content.hidden = !expanded;
-        riskButton.setAttribute('aria-expanded', String(expanded));
-        var label = riskButton.querySelector('.risk-legend-toggle-label');
-        if (label) label.textContent = expanded ? '− Recolher' : '+ Expandir';
-        return;
-      }
-      var resultsSummary = event.target.closest('.results-status-legend > summary');
-      if (resultsSummary) {
-        event.preventDefault();
-        var details = resultsSummary.parentElement;
-        details.open = !details.open;
-      }
-    });
-    document.querySelectorAll('select[name$="treatment_decision"], select[name$="treatment"], select[name$="decision"]').forEach(function (decision) {
-      var form = decision.form;
-      if (!form) return;
-      var prefix = decision.name.includes('-') ? decision.name.slice(0, decision.name.lastIndexOf('-') + 1) : '';
-      var measures = ['preventive_measure', 'contingency_measure'].map(function (name) {
-        return Array.from(form.querySelectorAll('textarea')).find(function (field) { return field.name === prefix + name; });
-      }).filter(Boolean);
-      function updateRequiredMeasures() {
-        var required = Boolean(decision.value) && decision.value !== 'ACEITAR' && decision.value !== 'Aceitar';
-        measures.forEach(function (measure) { measure.required = required; });
-      }
-      decision.addEventListener('change', updateRequiredMeasures);
-      updateRequiredMeasures();
-    });
-  </script>
+  <script src="{% static 'js/navigation.js' %}"></script>
+  <script src="{% static 'js/risk-controls.js' %}"></script>
   {% block extra_script %}{% endblock %}
   <script src="{% static 'js/form-submit-state.js' %}?v=20261112-2" defer></script>
 </body>
