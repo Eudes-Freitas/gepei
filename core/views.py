@@ -1878,7 +1878,9 @@ def action_plan_list(request):
     can_manage_plans = any(request.user.has_perm(f"core.{codename}") for codename in (
         "add_actionplan", "add_activity", "change_activity", "delete_activity",
     ))
+    action_counts = dict.fromkeys(StrategicAction.Status.labels, 0)
     for action in actions:
+        action_counts[action.get_status_display()] += 1
         action.can_write = action.pk in writable_ids and can_manage_plans
 
     return render(
@@ -1889,6 +1891,7 @@ def action_plan_list(request):
             "columns_url": columns_url,
             "list_url": list_url,
             "actions": actions,
+            "action_counts": action_counts,
             "plans": plans,
             "units": units,
             "actions_status_choices": StrategicAction.Status.choices,

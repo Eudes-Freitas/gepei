@@ -1,0 +1,16 @@
+{% if request.GET.overdue %}<p class="form-hint">Somente ações com prazo vencido, não concluídas e não suspensas.</p>{% endif %}
+{% if request.GET.objective %}<p class="form-hint">Somente ações do objetivo selecionado no painel.</p>{% endif %}
+<form class="dashboard-filters" method="get" aria-label="Filtros dos planos de ação">
+  <input type="hidden" name="view" value="{{ display_mode }}">
+{% if request.GET.objective %}<input type="hidden" name="objective" value="{{ request.GET.objective }}">{% endif %}{% if request.GET.overdue %}<input type="hidden" name="overdue" value="{{ request.GET.overdue }}">{% endif %}
+  <label>Plano
+    <select name="plan">{% for plan in plans %}<option value="{{ plan.id }}" {% if selected_plan == plan.id|stringformat:"s" %}selected{% endif %}>{{ plan.acronym }} · {{ plan.name }}</option>{% endfor %}</select>
+  </label>
+  <label>{% if active_plan.plan_type == "PESP" %}Órgão responsável{% else %}Unidade coordenadora{% endif %}
+    <select name="unit"><option value="">Todas as unidades</option>{% for unit in units %}<option value="{{ unit.id }}" {% if selected_unit == unit.id|stringformat:"s" %}selected{% endif %}>{{ unit.acronym|default:unit.name }}</option>{% endfor %}</select>
+  </label>
+  <label>Status
+    <select name="status"><option value="">Todos os status</option>{% for code, label in actions_status_choices %}<option value="{{ code }}" {% if selected_status == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  </label>
+  <a class="button button-primary clear-filter" href="{% url 'action_plan_list' %}">Limpar</a>
+</form>

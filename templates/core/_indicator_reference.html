@@ -1,4 +1,1 @@
-{% if reference %}<details class="indicator-reference"><summary>Projeções do plano</summary>
 {% if reference.baseline_period %}<p>Linha de base ({{ reference.baseline_period }}) · {{ reference.baseline_text }} {{ reference.unit }}. {{ reference.source }}</p>{% endif %}
-<div class="responsive-table"><table><thead><tr>{% for year,value in reference.projections.items %}<th>{{ year }}</th>{% endfor %}</tr></thead><tbody><tr>{% for year,value in reference.projections.items %}<td>{% if value != None %}{{ value }}{% else %}—{% endif %}</td>{% endfor %}</tr></tbody></table></div>
-</details>{% endif %}

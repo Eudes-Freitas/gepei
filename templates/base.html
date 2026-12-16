@@ -10,7 +10,7 @@
   <script src="{% static 'js/theme-init.js' %}"></script>
   <script src="{% static 'js/forms.js' %}" defer></script>
 </head>
-<body class="{% if user.is_authenticated %}app-shell{% endif %}{% if active_plan.plan_type == "PESP" %} theme-pesp{% endif %}">
+<body class="{% if user.is_authenticated %}app-shell{% endif %}">
   {% include "layout/header.html" %}
   {% if user.is_authenticated %}
     {% include "layout/sidebar.html" %}

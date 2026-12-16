@@ -9,7 +9,7 @@
           <summary>
             <span class="objective-code">{{ group.item.code }}</span>
             <strong>{{ group.item.title }}</strong>
-            <span class="objective-counts">{% if group.targets %}{{ group.targets|length }} meta{{ group.targets|length|pluralize }} · {% endif %}{{ group.alineas|length }} alínea{{ group.alineas|length|pluralize }}</span>
+            <span class="objective-counts">{{ group.targets|length }} meta{{ group.targets|length|pluralize }} · {{ group.alineas|length }} alínea{{ group.alineas|length|pluralize }}</span>
           </summary>
           <div class="objective-content">
             {% if group.targets %}
@@ -19,6 +19,8 @@
                   {% include "core/includes/pesp_target_card.html" %}
                 {% endfor %}
               </section>
+            {% else %}
+              <p class="strategy-empty">Nenhuma meta vinculada a esta ação.</p>
             {% endif %}
             <section class="strategy-project" aria-label="Alíneas de {{ group.item.code }}">
               <div class="strategy-project-heading"><div><h4>Alíneas</h4></div></div>

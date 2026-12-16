@@ -120,7 +120,7 @@ to { transform:scaleX(1); } }
 .unified-indicator-card .measurement-responsible small { color:var(--muted); font-size:.74rem; margin-top:.25rem; }
 @media (max-width:640px) { .measurement-view-panel .definition-grid { grid-template-columns:1fr; } }
 
-/* Metas do PESP no nível da Ação Estratégica: linha de base e todos os anos */
+/* Metas e indicadores do PESP */
 .pesp-targets { display:grid; gap:.75rem; margin-bottom:1rem; }
 .pesp-targets > h4 { margin:0; }
 .pesp-target-card {
@@ -130,15 +130,6 @@ to { transform:scaleX(1); } }
 .pesp-target-card p { margin:0 0 .45rem; }
 .pesp-target-indicator { color:var(--blue-950); font-weight:600; }
 .pesp-target-indicator span { font-weight:400; }
-.pesp-target-card small { color:#5b6b80; }
-.pesp-target-table { border-collapse:collapse; font-size:.85rem; margin:.25rem 0 .4rem; width:100%; }
-.pesp-target-table th,.pesp-target-table td { border:1px solid #d5dde8; padding:.35rem .45rem; text-align:center; white-space:nowrap; }
-.pesp-target-table th { background:#eef3f9; color:var(--blue-950); font-weight:700; }
-.pesp-target-table .pesp-target-baseline { background:#f7fafc; font-weight:700; }
 .visually-hidden { clip:rect(0 0 0 0); height:1px; overflow:hidden; position:absolute; white-space:nowrap; width:1px; }
 html[data-theme="dark"] .pesp-target-card { background:#1c2a3a; border-color:#40556d; color:#fff; }
-html[data-theme="dark"] .pesp-target-indicator,html[data-theme="dark"] .pesp-target-table th { color:#fff; }
-html[data-theme="dark"] .pesp-target-table th { background:#24364a; }
-html[data-theme="dark"] .pesp-target-table td,html[data-theme="dark"] .pesp-target-table th { border-color:#40556d; }
-html[data-theme="dark"] .pesp-target-table .pesp-target-baseline { background:#24364a; }
-html[data-theme="dark"] .pesp-target-card small { color:#c7d2e0; }
+html[data-theme="dark"] .pesp-target-indicator { color:#fff; }

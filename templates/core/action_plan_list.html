@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% load progress %}
 {% block title %}Planos de ação | GEPEI{% endblock %}
 {% block content %}
   <a class="back-link" href="{% url 'dashboard' %}">← Voltar</a>
@@ -10,55 +9,20 @@
     </div>
   </section>
 
-{% if request.GET.overdue %}<p class="form-hint">Somente ações com prazo vencido, não concluídas e não suspensas.</p>{% endif %}
-{% if request.GET.objective %}<p class="form-hint">Somente ações do objetivo selecionado no painel.</p>{% endif %}
-  <form class="dashboard-filters" method="get" aria-label="Filtros dos planos de ação">
-    <input type="hidden" name="view" value="{{ display_mode }}">
-{% if request.GET.objective %}<input type="hidden" name="objective" value="{{ request.GET.objective }}">{% endif %}{% if request.GET.overdue %}<input type="hidden" name="overdue" value="{{ request.GET.overdue }}">{% endif %}
-    <label>Plano
-      <select name="plan">{% for plan in plans %}<option value="{{ plan.id }}" {% if selected_plan == plan.id|stringformat:"s" %}selected{% endif %}>{{ plan.acronym }} · {{ plan.name }}</option>{% endfor %}</select>
-    </label>
-    <label>{% if active_plan.plan_type == "PESP" %}Órgão responsável{% else %}Unidade coordenadora{% endif %}
-      <select name="unit"><option value="">Todas as unidades</option>{% for unit in units %}<option value="{{ unit.id }}" {% if selected_unit == unit.id|stringformat:"s" %}selected{% endif %}>{{ unit.acronym|default:unit.name }}</option>{% endfor %}</select>
-    </label>
-    <label>Status
-      <select name="status"><option value="">Todos os status</option>{% for code, label in actions_status_choices %}<option value="{{ code }}" {% if selected_status == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-    </label>
-    <a class="button button-primary clear-filter" href="{% url 'action_plan_list' %}">Limpar</a>
-  </form>
+  {% include "core/includes/action_plans/filters.html" %}
+  <section class="dx-kpis" aria-label="Quantidade de ações">
+    <div class="dx-kpi"><span class="dx-kpi-label">Total de ações</span><strong>{{ actions|length }}</strong></div>
+    {% for status, count in action_counts.items %}
+      <div class="dx-kpi"><span class="dx-kpi-label">{{ status }}</span><strong>{{ count }}</strong></div>
+    {% endfor %}
+  </section>
 
   <nav class="execution-view-switch" aria-label="Alternar visualização">
     {% if display_mode == 'columns' %}<a class="view-toggle-icon" href="{{ list_url }}" title="Alternar para listagem" aria-label="Alternar para listagem">☷</a>{% else %}<a class="view-toggle-icon" href="{{ columns_url }}" title="Alternar para colunas" aria-label="Alternar para colunas">▦</a>{% endif %}
   </nav>
   {% if display_mode == "list" %}
-    <section class="panel execution-list" aria-label="Listagem de planos de ação">
-      <div class="responsive-table"><table>
-        <thead><tr><th>Plano / Ação</th><th>Unidade</th><th>Atividades</th><th>Prazo</th><th>Peso distribuído</th><th>Execução</th><th>Situação</th><th></th></tr></thead>
-        <tbody>{% for action in actions %}<tr>
-          <td><a href="{% url 'action_plan_detail' action.id %}"><strong>{{ action.artifact.plan.acronym }} · {{ action.code }}</strong><span>{{ action.title }}</span></a></td>
-          <td>{{ action.coordinating_unit.acronym|default:action.coordinating_unit.name }}</td>
-          <td>{{ action.activity_count }}</td><td>{{ action.due_date|date:"d/m/Y"|default:"A definir" }}</td>
-          <td>{{ action.allocated_weight|default:0|floatformat:"-1" }}%</td>
-          <td>{% progress_bar action.progress "table-progress" %}<small>{{ action.progress|floatformat:"-1" }}%</small></td>
-          <td><span class="chip chip-{{ action.status|lower }}">{{ action.get_status_display }}</span></td>
-          <td><a class="{% if action.can_write %}button button-secondary{% else %}row-icon{% endif %}" href="{% url 'action_plan_detail' action.id %}"{% if not action.can_write %} title="Visualizar plano" aria-label="Visualizar plano"{% endif %}>{% if action.can_write %}Abrir plano{% else %}{% include "core/_record_icon.html" with icon="view" %}{% endif %}</a></td>
-        </tr>{% empty %}<tr><td colspan="8">Nenhuma ação encontrada. Altere os filtros.</td></tr>{% endfor %}</tbody>
-      </table></div>
-    </section>
+    {% include "core/includes/action_plans/table.html" %}
   {% else %}
-  <section class="action-cards">
-    {% for action in actions %}
-      <article class="action-card">
-        <div class="action-card-top"><span class="eyebrow">{{ action.artifact.plan.acronym }} · {{ action.code }}</span><span class="chip chip-{{ action.status|lower }}">{{ action.get_status_display }}</span></div>
-        <h2>{{ action.title }}</h2>
-        <p class="action-card-unit">{{ action.coordinating_unit.acronym|default:action.coordinating_unit.name }}</p>
-        <div class="card-meta"><span><strong>{{ action.activity_count }}</strong> atividade{{ action.activity_count|pluralize:"s" }}</span><span><strong>{{ action.allocated_weight|default:0|floatformat:"-1" }}%</strong> distribuído</span></div>
-        {% progress_bar action.progress %}
-        <div class="card-footer"><span>{{ action.progress|floatformat:"-1" }}% executado</span><a class="{% if action.can_write %}button button-secondary{% else %}row-icon{% endif %}" href="{% url 'action_plan_detail' action.id %}"{% if not action.can_write %} title="Visualizar plano" aria-label="Visualizar plano"{% endif %}>{% if not action.can_write %}{% include "core/_record_icon.html" with icon="view" %}{% elif action.activity_count %}Gerenciar plano{% else %}Iniciar plano{% endif %}</a></div>
-      </article>
-    {% empty %}
-      <div class="empty-state large-empty"><strong>Nenhuma ação encontrada.</strong><span>Altere os filtros ou carregue ações estratégicas no plano.</span></div>
-    {% endfor %}
-  </section>
+    {% include "core/includes/action_plans/cards.html" %}
   {% endif %}
 {% endblock %}

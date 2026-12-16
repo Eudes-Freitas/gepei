@@ -17,7 +17,7 @@ tmp/
 .agents/
 *.csv
 !core/metas_pesp.csv
-organizar-pdfs.ps1
+!arquivos-auxiliares/organizacao-pdfs/*.csv
 *.pdf
 
 # Configuração local

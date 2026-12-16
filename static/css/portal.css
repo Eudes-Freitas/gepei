@@ -49,22 +49,22 @@
 @media screen {
   .app-shell { grid-template-rows:auto 1fr; }
   html:not([data-theme="dark"]) body {
-    --background:#b9bec4;
-    --surface:#dce0e3;
+    --background:#fff;
+    --surface:#fff;
     --neutral-panel:var(--surface);
     --border:#9199a2;
     background-color:var(--background);
   }
   html:not([data-theme="dark"]) .dx-track { background:#adb6bf; }
-  html:not([data-theme="dark"]) .sector-ranking-chart { background:#fafbfc; }
-  html:not([data-theme="dark"]) .dx-chart { background:#e4e7ea; }
-  html:not([data-theme="dark"]) .highcharts-background { fill:#e4e7ea; }
+  html:not([data-theme="dark"]) .sector-ranking-chart { background:var(--surface); }
+  html:not([data-theme="dark"]) .dx-chart { background:var(--surface); }
+  html:not([data-theme="dark"]) .highcharts-background { fill:var(--surface); }
   .dx-chart { border:1px solid var(--border); border-radius:10px; overflow:hidden; }
   .container :is(.dx-stat,.dx-kpi,.metric-card,.dx-card,.record-card) {
     box-shadow:0 2px 3px rgb(23 39 56 / 18%), 0 5px 12px rgb(23 39 56 / 10%);
   }
   html:not([data-theme="dark"]) .container :is(.dx-stat,.dx-kpi,.metric-card) {
-    background-color:#e7eaed;
+    background-color:var(--surface);
     border-right-color:#929da8;
     border-bottom-color:#929da8;
   }
@@ -72,7 +72,7 @@
   html:not([data-theme="dark"]) :is(.dx-kpi,.metric-card) { border-left-color:#929da8; }
   html:not([data-theme="dark"]) .dx-stat span { color:#49586a; }
   html:not([data-theme="dark"]) .sector-execution-more summary {
-    background:#bec5cc;
+    background:var(--surface);
     color:#173e64;
   }
   html:not([data-theme="dark"]) .sector-execution-more summary:is(:hover,:focus-visible) {
@@ -120,22 +120,3 @@
   html[data-theme="dark"] .portal-header { background:#152238; border-bottom:1px solid #243552; }
 }
 @media print { .portal-header { display:none; } }
-
-.theme-pesp .strategy-action-row > .button-secondary {
-  background:#15559a;
-  border-color:#15559a;
-  color:white;
-}
-.theme-pesp .strategy-action-row > .button-secondary:is(:hover,:focus-visible) {
-  background:#103e74;
-  border-color:#103e74;
-}
-html[data-theme="dark"] .theme-pesp .strategy-action-row > .button-secondary {
-  background:#a9d4ff;
-  border-color:#a9d4ff;
-  color:#102840;
-}
-html[data-theme="dark"] .theme-pesp .strategy-action-row > .button-secondary:is(:hover,:focus-visible) {
-  background:#c9e4ff;
-  border-color:#c9e4ff;
-}
