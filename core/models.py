@@ -290,6 +290,7 @@ class ActivityBlocker(models.Model):
     expected_resolution_date = models.DateField(null=True, blank=True)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.OPEN)
     resolution_note = models.TextField(blank=True)
+    evidence_attachment = models.FileField(upload_to="activity_blocker_evidences/%Y/%m/", blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -101,9 +101,9 @@ h2 { font-size:1.05rem; margin:0; }
 .panel-heading { align-items:flex-start; display:flex; gap:.75rem; justify-content:space-between; margin-bottom:1rem; }
 .panel-heading .eyebrow { margin-bottom:.25rem; }
 .chip { align-items:center; border-radius:999px; display:inline-flex; font-size:.75rem; font-weight:700; padding:.3rem .55rem; white-space:nowrap; }
-.chip-neutral { background:#edf1f5; color:#475467; }
+.chip-neutral { background:#fff; color:#475467; }
 .chip-danger { background:#fff0f0; color:#a42020; }
-.chip-nao_iniciada,.chip-suspensa { background:#edf1f5; color:#475467; }
+.chip-nao_iniciada,.chip-suspensa { background:#fff; color:#475467; }
 .chip-em_andamento { background:#e9f3ff; color:#1463a7; }
 .chip-em_monitoramento { background:#e8f7f5; color:#08756d; }
 .chip-concluida { background:#e9f8ef; color:#157343; }
@@ -128,7 +128,7 @@ h2 { font-size:1.05rem; margin:0; }
 .progress-summary { background:#f8faff; border-radius:.55rem; display:grid; gap:.4rem; margin-top:1rem; padding:.8rem; }
 .progress-summary span { color:var(--muted); font-size:.8rem; }
 .progress-summary strong { color:var(--blue-950); }
-.progress-track,.table-progress { background:#e8edf5; border-radius:999px; overflow:hidden; }
+.progress-track,.table-progress { background:#fff; border-radius:999px; overflow:hidden; }
 .progress-track { height:8px; }
 .progress-track i,.table-progress i { background:var(--blue-700); display:block; height:100%; min-width:0; }
 .risk-list li { align-items:center; border-top:1px solid var(--border); display:flex; gap:.7rem; padding:.75rem 0; }
@@ -183,8 +183,8 @@ td:first-child span { font-size:.84rem; margin-top:.2rem; }
 /* Tabelas: linhas cinzas separando linhas e colunas, com cabeçalho e células alinhados. */
 table { border:1px solid #cfd5df; border-collapse:collapse; }
 th,td { border:1px solid #cfd5df; padding:.8rem .75rem; text-align:center; vertical-align:middle; }
-th { background:#f3f5f8; border-bottom:2px solid #bcc4d1; }
-tbody tr:hover td { background:#fafbfd; }
+th { background:#fff; border-bottom:2px solid #bcc4d1; }
+tbody tr:hover td { background:#fff; }
 td .row-actions,td .order-controls { justify-content:center; }
 td .financial-summary,td .financial-summary > div { justify-items:center; justify-content:center; }
 .table-progress { margin:0 auto; }
@@ -222,7 +222,7 @@ td .financial-summary,td .financial-summary > div { justify-items:center; justif
 .unit-status { color:var(--blue-700); font-weight:600; }
 .group-form { display:grid; gap:1rem; }
 .group-name-field,.group-filter-field { max-width:480px; }
-.permission-module { background:#f6f7f9; border:1px solid var(--border); border-radius:.6rem; margin:0; min-width:0; padding:1rem 1.25rem 1.25rem; }
+.permission-module { background:#fff; border:1px solid var(--border); border-radius:.6rem; margin:0; min-width:0; padding:1rem 1.25rem 1.25rem; }
 .permission-module[hidden],.permission-entity[hidden] { display:none; }
 .permission-module-heading { align-items:center; display:flex; float:left; gap:.6rem; margin-bottom:1rem; padding:0; width:100%; }
 .permission-module-heading > span { font-size:1.02rem; }
@@ -318,7 +318,7 @@ td .financial-summary,td .financial-summary > div { justify-items:center; justif
 .order-controls { justify-content:center; }
 .order-controls span { color:var(--muted); font-size:.8rem; min-width:16px; text-align:center; }
 .icon-button {
-  background: #f7fafb;
+  background: #fff;
   border: 1px solid var(--border);
   border-radius: .35rem;
   color: var(--blue-700);
@@ -525,7 +525,7 @@ td .financial-summary,td .financial-summary > div { justify-items:center; justif
 .signal-orange i { background:#d55c00; }
 .signal-red { background:#fff0f0; color:#b42318; }
 .signal-red i { background:#bf2626; }
-.signal-gray { background:#edf1f5; color:#475467; }
+.signal-gray { background:#fff; color:#475467; }
 .signal-gray i { background:#98a2b3; }
 .indicator-list-panel { margin-top:1rem; }
 .indicator-table td { font-size:.8rem; }
@@ -580,7 +580,7 @@ td .financial-summary,td .financial-summary > div { justify-items:center; justif
 .report-cycle-progress { background:#f8faff; border-radius:.5rem; display:flex; flex-wrap:wrap; gap:1.25rem; margin-bottom:.8rem; padding:.7rem; }
 .report-cycle-progress span { color:var(--muted); font-size:.8rem; }
 .report-cycle-progress strong { color:var(--ink); }
-.chip-report-aberto,.chip-report-rascunho { background:#edf1f5; color:#475467; }
+.chip-report-aberto,.chip-report-rascunho { background:#fff; color:#475467; }
 .chip-report-enviado { background:#e9f3ff; color:#1463a7; }
 .chip-report-devolvido { background:#fff0e8; color:#a74400; }
 .chip-report-aprovado,.chip-report-consolidado { background:#e9f8ef; color:#157343; }
@@ -673,7 +673,7 @@ nav { flex-wrap:wrap; gap:.75rem; }
   padding: .7rem;
 }
 .remediation-update strong { font-size:.8rem; }
-.chip-identificado { background:#edf1f5; color:#475467; }
+.chip-identificado { background:#fff; color:#475467; }
 .chip-em_tratamento { background:#e8f7f5; color:#08756d; }
 .chip-nao_materializado { background:#eef5ff; color:#245a9a; }
 .chip-materializado { background:#fff0e8; color:#a74400; }

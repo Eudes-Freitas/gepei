@@ -483,6 +483,24 @@ class ActivityForm(forms.ModelForm):
         return cleaned_data
 
 
+class ActivityCompletionForm(forms.Form):
+    end_date = forms.DateField(
+        label="Data de conclusão",
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+    )
+
+    def __init__(self, *args, activity, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.activity = activity
+        self.initial["end_date"] = activity.end_date
+
+    def clean_end_date(self):
+        end_date = self.cleaned_data["end_date"]
+        if self.activity.start_date and end_date < self.activity.start_date:
+            raise forms.ValidationError("A data de conclusão não pode ser anterior à data de início.")
+        return end_date
+
+
 class ActivityProgressForm(forms.ModelForm):
     class Meta:
         model = Activity
@@ -504,6 +522,8 @@ class ActivityProgressForm(forms.ModelForm):
             raise forms.ValidationError("Informe um percentual entre 0 e 100%.")
         if progress != progress.to_integral_value():
             raise forms.ValidationError("Informe um percentual inteiro, com até três dígitos.")
+        if progress == 100 and not self.instance.end_date:
+            raise forms.ValidationError("Informe a data de conclusão antes de concluir a atividade.")
         last_pending = not self.instance.action_plan.activities.exclude(pk=self.instance.pk).exclude(
             status=StrategicAction.Status.COMPLETED,
         ).filter(progress__lt=100).exists()
@@ -593,9 +613,10 @@ class ActivityBlockerForm(forms.ModelForm):
 
     class Meta:
         model = ActivityBlocker
-        fields = ["description", "blocked_on", "expected_resolution_date", "status", "resolution_note"]
+        fields = ["description", "blocked_on", "expected_resolution_date", "status", "resolution_note", "evidence_attachment"]
         labels = {
             "description": "Impedimento identificado",
+            "evidence_attachment": "Anexo da evidência",
             "blocked_on": "Data do bloqueio",
             "expected_resolution_date": "Previsão de desbloqueio",
             "status": "Situação",
@@ -603,6 +624,7 @@ class ActivityBlockerForm(forms.ModelForm):
         }
         widgets = {
             "description": forms.Textarea(attrs={"rows": 3}),
+            "evidence_attachment": forms.FileInput(),
             "resolution_note": forms.Textarea(attrs={"rows": 2}),
             "blocked_on": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
             "expected_resolution_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
@@ -636,7 +658,7 @@ class ActivityBlockerForm(forms.ModelForm):
                 self.initial["resolution_owner_choice"] = f"external:{self.instance.external_owner_type}"
             elif self.instance.resolution_owner_id:
                 self.initial["resolution_owner_choice"] = f"user:{self.instance.resolution_owner_id}"
-        self.order_fields(["description", "blocked_on", "has_expected_resolution", "expected_resolution_date", "resolution_owner_choice", "status", "resolution_note"])
+        self.order_fields(["description", "blocked_on", "has_expected_resolution", "expected_resolution_date", "resolution_owner_choice", "status", "resolution_note", "evidence_attachment"])
 
     def clean(self):
         cleaned = super().clean()

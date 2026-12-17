@@ -2879,6 +2879,63 @@ class DashboardAndRiskTests(TestCase):
             self.assertEqual(blocker.external_owner_type, value)
             self.assertContains(self.client.get(url), f"Responsável: {label}")
 
+    def test_blocker_attachment_and_required_activity_completion_date(self):
+        self.client.force_login(self.user)
+        plan = ActionPlan.objects.create(action=self.action, manager=self.user)
+        activity = Activity.objects.create(
+            action_plan=plan, executor=self.user, title="Consolidar diagnóstico",
+            weight=100, start_date=date(2026, 5, 1),
+        )
+        url = f"/planos-de-acao/{self.action.pk}/atividades/{activity.pk}/acompanhar/"
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            response = self.client.post(url, {
+                "operation": "add_blocker",
+                "blocker_choice": "sim",
+                "blocker-description": "Dados pendentes",
+                "blocker-resolution_owner_choice": f"user:{self.user.pk}",
+                "blocker-status": ActivityBlocker.Status.OPEN,
+                "blocker-evidence_attachment": SimpleUploadedFile("registro.txt", b"Pendencia"),
+            })
+            self.assertEqual(response.status_code, 302)
+            blocker = activity.blockers.get()
+            file_url = url.replace("acompanhar/", f"impedimentos/{blocker.pk}/arquivo/")
+            self.assertContains(self.client.get(url), file_url)
+            download = self.client.get(file_url)
+            self.assertEqual(b"".join(download.streaming_content), b"Pendencia")
+            download.close()
+
+            response = self.client.post(url, {
+                "operation": "edit_blocker",
+                "blocker_id": blocker.pk,
+                "blocker-edit-description": blocker.description,
+                "blocker-edit-resolution_owner_choice": f"user:{self.user.pk}",
+                "blocker-edit-status": ActivityBlocker.Status.RESOLVED,
+                "blocker-edit-resolution_note": "Dados recebidos.",
+                "blocker-edit-evidence_attachment": SimpleUploadedFile("solucao.txt", b"Resolvido"),
+            })
+            self.assertEqual(response.status_code, 302)
+            download = self.client.get(file_url)
+            self.assertEqual(b"".join(download.streaming_content), b"Resolvido")
+            download.close()
+
+            ActivityEvidence.objects.create(
+                activity=activity, created_by=self.user, title="Entrega",
+                evidence_type=ActivityEvidence.EvidenceType.ATTACHMENT,
+                attachment=SimpleUploadedFile("entrega.txt", b"Entrega"),
+            )
+            for invalid_date in ("", "2026-04-30"):
+                response = self.client.post(url, {"operation": "complete_activity", "end_date": invalid_date})
+                self.assertIn("end_date", response.context["completion_form"].errors)
+                activity.refresh_from_db()
+                self.assertIsNone(activity.end_date)
+                self.assertNotEqual(activity.status, StrategicAction.Status.COMPLETED)
+
+            response = self.client.post(url, {"operation": "complete_activity", "end_date": "2026-05-18"})
+            self.assertEqual(response.status_code, 302)
+            activity.refresh_from_db()
+            self.assertEqual(activity.end_date, date(2026, 5, 18))
+            self.assertEqual(activity.status, StrategicAction.Status.COMPLETED)
+
     def test_user_can_follow_up_activity_with_evidence_blocker_and_risk(self):
         self.client.login(username="copin", password="senha-segura")
         action_plan = ActionPlan.objects.create(action=self.action, manager=self.user)

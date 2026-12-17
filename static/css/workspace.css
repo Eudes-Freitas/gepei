@@ -128,7 +128,7 @@
   padding: .55rem .7rem;
   border: 1px solid var(--border);
   border-radius: .4rem;
-  background: #f8fafc;
+  background: #fff;
   color: var(--ink);
 }
 .risk-timing-form-field { display:none !important; }
@@ -161,7 +161,7 @@
 .workspace-page .risk-section > summary::before,.workspace-page .risk-locked-toggle::before { color:var(--blue-700); }
 .workspace-page .risk-section > summary .risk-count { margin-left:auto; }
 .workspace-page .risk-section-body { padding:1.1rem 1.2rem; gap:.85rem; }
-.workspace-page .record-card { background:#fafcfe; border:1px solid #e1e8f0; border-left:3px solid #9cbbe0; border-radius:8px; padding:1rem; }
+.workspace-page .record-card { background:#fff; border:1px solid #e1e8f0; border-left:3px solid #9cbbe0; border-radius:8px; padding:1rem; }
 .workspace-page .record-content > strong { font-size:.92rem; line-height:1.5; }
 .workspace-page .record-card p { line-height:1.6; }
 .workspace-page .record-card small { color:var(--muted); line-height:1.5; }
@@ -322,13 +322,13 @@
 .workspace-page .risk-form-section .form-field:last-child { margin-bottom:0; }
 .workspace-page .activity-related-result li { margin:.7rem 0; }
 .workspace-page .activity-workspace-nav a[aria-current="page"] { color:var(--blue-950); font-weight:700; border-bottom:2px solid var(--blue-700); }
-.activity-status-highlight { display:inline-block; padding:.35rem .65rem; border-radius:.4rem; font-weight:900; background:#edf1f5; color:#475467; }
-.activity-status-nao_iniciada,.activity-status-suspensa { background:#edf1f5; color:#475467; }
+.activity-status-highlight { display:inline-block; padding:.35rem .65rem; border-radius:.4rem; font-weight:900; background:#fff; color:#475467; }
+.activity-status-nao_iniciada,.activity-status-suspensa { background:#fff; color:#475467; }
 .activity-status-em_andamento { background:#e9f3ff; color:#1463a7; }
 .activity-status-concluida { background:#e9f8ef; color:#157343; }
 .activity-status-atrasada { background:#fff0ed; color:#b54708; }
 .activity-status-bloqueada { background:#fff0f0; color:#b42318; }
-.activity-status-pausada { background:#edf1f5; color:#475467; }
+.activity-status-pausada { background:#fff; color:#475467; }
 .activity-heading-status { display:flex; align-items:flex-start; justify-content:flex-end; margin-left:auto; }
 .workspace-page [hidden] { display:none !important; }
 .workspace-page .follow-up-metrics .metric-card { border-radius:12px; box-shadow:none; }

@@ -29,6 +29,7 @@ from .forms import (
     ActionPlanExecutionForm,
     ActionPlanManagerForm,
     ActivityBlockerForm,
+    ActivityCompletionForm,
     ActivityEvidenceForm,
     ActivityForm,
     ActivityProgressForm,
@@ -2508,6 +2509,21 @@ def evidence_file(request, action_id, activity_id, evidence_id):
 
 
 @login_required
+@permission_required("core.view_activityblocker", raise_exception=True)
+def blocker_evidence_file(request, action_id, activity_id, blocker_id):
+    activity = _get_activity_for_action(request.user, action_id, activity_id, for_view=True)
+    blocker = get_object_or_404(activity.blockers, pk=blocker_id)
+    attachment = blocker.evidence_attachment
+    if not attachment:
+        raise Http404
+    try:
+        file = attachment.open("rb")
+    except FileNotFoundError:
+        raise Http404("O arquivo da evidência do impedimento não está disponível.") from None
+    return FileResponse(file, as_attachment=True, filename=attachment.name.rsplit("/", 1)[-1])
+
+
+@login_required
 @permission_required("core.view_activity", raise_exception=True)
 @transaction.atomic
 def activity_follow_up(request, action_id, activity_id):
@@ -2534,6 +2550,9 @@ def activity_follow_up(request, action_id, activity_id):
     }
 
     progress_form = ActivityProgressForm(instance=activity, prefix="progress")
+    completion_form = ActivityCompletionForm(
+        request.POST if operation == "complete_activity" else None, activity=activity,
+    )
     create_risk_form = RiskCreateForm(
         request.POST if operation == "create_risk" else None,
         actions=StrategicAction.objects.filter(pk=action.pk),
@@ -2581,6 +2600,7 @@ def activity_follow_up(request, action_id, activity_id):
         editing_blocker = get_object_or_404(activity.blockers, pk=blocker_id)
         edit_blocker_form = ActivityBlockerForm(
             request.POST if operation == "edit_blocker" else None,
+            request.FILES if operation == "edit_blocker" else None,
             instance=editing_blocker, prefix="blocker-edit",
         )
         if operation == "edit_blocker" and edit_blocker_form.is_valid():
@@ -2720,19 +2740,24 @@ def activity_follow_up(request, action_id, activity_id):
         if not (activity.blocker_checked or activity.blockers.exists()):
             messages.error(request, "Informe se houve impedimento antes de concluir a atividade.")
             return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#impedimentos")
-        activity.progress = Decimal("100")
-        activity.status = StrategicAction.Status.COMPLETED
-        activity.save(update_fields=["progress", "status"])
-        _sync_action_progress(action, activity.action_plan)
-        messages.success(request, "Atividade concluída com 100% de execução.")
-        return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#inicio")
+        if activity.blockers.filter(status__in=[ActivityBlocker.Status.OPEN, ActivityBlocker.Status.IN_TREATMENT]).exists():
+            messages.error(request, "Resolva os impedimentos ativos antes de concluir a atividade.")
+            return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#impedimentos")
+        if completion_form.is_valid():
+            activity.end_date = completion_form.cleaned_data["end_date"]
+            activity.progress = Decimal("100")
+            activity.status = StrategicAction.Status.COMPLETED
+            activity.save(update_fields=["end_date", "progress", "status"])
+            _sync_action_progress(action, activity.action_plan)
+            messages.success(request, "Atividade concluída com 100% de execução.")
+            return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#inicio")
     elif operation == "add_blocker":
         if request.POST.get("blocker_choice") == "nao":
             activity.blocker_checked = True
             activity.save(update_fields=["blocker_checked"])
             messages.success(request, "Ausência de impedimento registrada.")
             return redirect(reverse("activity_follow_up", args=[action.pk, activity.pk]) + "#impedimentos")
-        blocker_form = ActivityBlockerForm(request.POST, prefix="blocker")
+        blocker_form = ActivityBlockerForm(request.POST, request.FILES, prefix="blocker")
         if blocker_form.is_valid():
             blocker = blocker_form.save(commit=False)
             blocker.activity = activity
@@ -2882,6 +2907,7 @@ def activity_follow_up(request, action_id, activity_id):
             "related_results": related_results,
             "measurement_dialogs": measurement_dialogs,
             "progress_form": progress_form,
+            "completion_form": completion_form,
             "create_risk_form": create_risk_form,
             "can_view": can_view,
             "evidences": evidences,

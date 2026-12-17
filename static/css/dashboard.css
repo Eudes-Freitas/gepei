@@ -70,7 +70,7 @@ a.dx-kpi:hover, a.dx-kpi:focus-visible { transform:translateY(-2px); box-shadow:
 .sector-ranking-column .dx-track { display:flex; align-items:flex-end; height:100%; width:min(100%,4.5rem); }
 .sector-ranking-column .dx-fill { height:clamp(0%,var(--bar-progress),100%); width:100%; }
 .sector-execution-more summary {
-  background: #f7f9fb;
+  background: #fff;
   border-top: 1px solid var(--border);
   color: var(--blue-700);
   cursor: pointer;
@@ -112,7 +112,7 @@ a.dx-kpi:hover, a.dx-kpi:focus-visible { transform:translateY(-2px); box-shadow:
 }
 .dx-bars a:hover { background:#eef5fa; }
 .dx-bar-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; }
-.dx-track { height:.75rem; background:#edf2f6; border-radius:8px; overflow:hidden; }
+.dx-track { height:.75rem; background:#fff; border-radius:8px; overflow:hidden; }
 .dx-fill { display:block; height:100%; width:clamp(0%,var(--bar-progress),100%); background:var(--bar-color,var(--blue-700)); border-radius:8px; }
 .dx-bars b { text-align:right; }
 tr.row-link { cursor:pointer; }

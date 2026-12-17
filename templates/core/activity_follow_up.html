@@ -29,9 +29,12 @@
     <article class="panel follow-up-panel" id="execucao" data-activity-section="execucao">
       <div class="panel-heading"><div><p class="eyebrow">Acompanhamento</p><h2>Execução da atividade</h2></div></div>
       {% if activity.status == 'CONCLUIDA' %}
-        <p class="form-hint">Atividade concluída · {{ activity.progress|floatformat:"-1" }}% de execução.</p>
+        <p class="form-hint">Atividade concluída · {{ activity.progress|floatformat:"-1" }}% de execução.{% if activity.end_date %} Data de conclusão: {{ activity.end_date|date:"d/m/Y" }}.{% endif %}</p>
       {% elif perms.core.change_activity %}
-        <form method="post" id="complete-activity-form">{% csrf_token %}<input type="hidden" name="operation" value="complete_activity"></form>
+        <form method="post" id="complete-activity-form" class="activity-form" action="#execucao">
+          {% csrf_token %}<input type="hidden" name="operation" value="complete_activity">
+          {% include "core/_form_field.html" with field=completion_form.end_date %}
+        </form>
         <button class="button button-primary" type="submit" form="complete-activity-form" {% if not has_attachment_evidence %}disabled title="Adicione uma evidência com anexo para concluir a atividade"{% endif %}>Concluir atividade</button>
         {% if not has_attachment_evidence %}<p class="form-hint">Para concluir a atividade, adicione uma evidência com arquivo anexado.</p>{% endif %}
         {% if not activity.blocker_checked and not blockers %}<p class="form-hint">Informe também se houve impedimento.</p>{% endif %}
@@ -82,9 +85,10 @@
               {% if blocker.blocked_on %}<small>Data do bloqueio: {{ blocker.blocked_on|date:"d/m/Y" }}</small>{% endif %}
               {% if blocker.expected_resolution_date %}<small>Previsão: {{ blocker.expected_resolution_date|date:"d/m/Y" }}</small>{% endif %}
               {% if blocker.resolution_note %}<p>{{ blocker.resolution_note }}</p>{% endif %}
+              {% if blocker.evidence_attachment %}<a href="{% url 'blocker_evidence_file' action.pk activity.pk blocker.pk %}">Baixar evidência do impedimento</a>{% endif %}
               </div>{% if perms.core.change_activityblocker and not request.read_only_other_unit %}<div class="record-actions"><a class="icon-button record-action" href="?editar_impedimento={{ blocker.pk }}#impedimentos" title="Editar impedimento" aria-label="Editar impedimento">{% include "core/_record_icon.html" with icon="edit" %}</a></div>{% endif %}
               {% if editing_blocker.pk == blocker.pk %}
-              <form method="post" class="activity-form record-editor">{% csrf_token %}
+              <form method="post" enctype="multipart/form-data" class="activity-form record-editor">{% csrf_token %}
                 <input type="hidden" name="operation" value="edit_blocker"><input type="hidden" name="blocker_id" value="{{ blocker.pk }}">
                 {% for field in edit_blocker_form %}{% if field.name == "status" %}{% include "core/_blocker_status_field.html" with field=field %}{% else %}{% include "core/_form_field.html" with field=field %}{% endif %}{% endfor %}
                 {{ edit_blocker_form.non_field_errors }}
@@ -96,7 +100,7 @@
       {% else %}<div class="empty-state"><span>Nenhum impedimento registrado.</span></div>{% endif %}
       {% if perms.core.add_activityblocker %}<details class="entry-form" {% if blocker_form.errors %}open{% endif %}>
         <summary>Informar impedimento</summary>
-        <form method="post" class="activity-form" data-blocker-form>{% csrf_token %}<input type="hidden" name="operation" value="add_blocker"><div class="form-field"><label for="blocker-occurred">Houve impedimento?</label><select id="blocker-occurred" name="blocker_choice" data-blocker-choice><option value="">Selecione</option><option value="nao" {% if activity.blocker_checked and not blockers %}selected{% endif %}>Não</option><option value="sim" {% if blocker_form.errors %}selected{% endif %}>Sim</option></select></div><div data-blocker-details {% if not blocker_form.errors %}hidden{% endif %}>{% for field in blocker_form %}{% if field.name == "status" %}{% include "core/_blocker_status_field.html" with field=field %}{% else %}<div class="form-field">{{ field.label_tag }}{{ field }}{% if field.errors %}<small class="field-error">{{ field.errors|striptags }}</small>{% endif %}</div>{% endif %}{% endfor %}</div><button class="button button-primary" type="submit" data-blocker-submit {% if not blocker_form.errors %}hidden{% endif %}>Salvar impedimento</button></form>
+        <form method="post" enctype="multipart/form-data" class="activity-form" data-blocker-form>{% csrf_token %}<input type="hidden" name="operation" value="add_blocker"><div class="form-field"><label for="blocker-occurred">Houve impedimento?</label><select id="blocker-occurred" name="blocker_choice" data-blocker-choice><option value="">Selecione</option><option value="nao" {% if activity.blocker_checked and not blockers %}selected{% endif %}>Não</option><option value="sim" {% if blocker_form.errors %}selected{% endif %}>Sim</option></select></div><div data-blocker-details {% if not blocker_form.errors %}hidden{% endif %}>{% for field in blocker_form %}{% if field.name == "status" %}{% include "core/_blocker_status_field.html" with field=field %}{% else %}<div class="form-field">{{ field.label_tag }}{{ field }}{% if field.errors %}<small class="field-error">{{ field.errors|striptags }}</small>{% endif %}</div>{% endif %}{% endfor %}</div><button class="button button-primary" type="submit" data-blocker-submit {% if not blocker_form.errors %}hidden{% endif %}>Salvar impedimento</button></form>
       </details>{% endif %}{% endif %}
     </article>
 
