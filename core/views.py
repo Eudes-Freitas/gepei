@@ -4,7 +4,7 @@ from collections import defaultdict
 import unicodedata
 import re
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_DOWN
+from decimal import Decimal, InvalidOperation, ROUND_CEILING
 from difflib import SequenceMatcher
 from functools import cache
 
@@ -20,10 +20,12 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import formats, timezone
 from django.utils.http import urlencode
+from django.utils.text import Truncator
 from django.views.decorators.http import require_POST
 
 from .plan_scope import current_plans
 
+from .activity_weights import distribute_weights, sector_weights
 from .forms import (
     ActivityPlanningRiskFormSet,
     ActionPlanExecutionForm,
@@ -299,11 +301,9 @@ def _indicator_signal(indicator, target=None, year="", evaluation_date=None, qua
             expected = abs(expected)
         if measured is not None:
             measured = abs(measured)
-    if year:
-        # Em um recorte temporal, a aferição deve ser comparada à meta
-        # registrada para o próprio período, sem recalcular uma trajetória.
-        pace = None
-    elif indicator.reference_parameters and measured is not None:
+    # Com ou sem recorte de período, o avanço é medido a partir da linha de base.
+    # A meta registrada na aferição só é usada quando não há trajetória calculável.
+    if indicator.reference_parameters and measured is not None:
         from .indicator_reference import document_pace
         when = evaluation_date or date(int(year) if year else max(map(int, indicator.reference_parameters["projections"])), 12, 31)
         pace = document_pace(indicator, latest, measurements, when, aggregate=not year and evaluation_date is None)
@@ -1209,6 +1209,18 @@ def _target_overview_context(request):
         targets = [target for target in targets if _signal_matches(_target_signal(target, signals), selected_status)]
 
     target_rows = [_target_execution(target, request.user, selected_unit_for_request(request), year=selected_year, quarter=selected_quarter) for target in targets]
+    if request.user.has_perm("core.view_risk"):
+        visible_actions = view_scope_actions(StrategicAction.objects.all(), request.user)
+        unit = selected_unit_for_request(request)
+        if unit.isdigit():
+            visible_actions = _actions_for_selected_unit(visible_actions, unit, request.active_plan)
+        risks_by_target = {}
+        for risk in Risk.objects.filter(action__in=visible_actions, target_id__in=[
+            row["target"].pk for row in target_rows
+        ]).order_by("title"):
+            risks_by_target.setdefault(risk.target_id, []).append(risk)
+        for row in target_rows:
+            row["risks"] = risks_by_target.get(row["target"].pk, [])
     status_counts = {code: sum(1 for row in target_rows if row["code"] == code) for code in (*SIGNAL_STYLE, "none")}
     progress_rows = [row for row in target_rows if row["progress"] is not None]
     progress_chart = {
@@ -1500,7 +1512,10 @@ def indicator_detail(request, indicator_id):
             baseline, baseline_date = _measurement_baseline(indicator)
         quarter_end = IndicatorMeasurement(period_end=measured_on).quarter_end
         expected = _period_target(indicator, baseline, baseline_date, quarter_end)
-        return JsonResponse({"expected": formats.localize(expected) if expected is not None else None})
+        return JsonResponse({
+            "expected": formats.localize(expected) if expected is not None else None,
+            "unit": indicator.measurement_unit,
+        })
     editing_measurement = None
     definition_form = IndicatorDefinitionForm(instance=indicator, prefix=f"indicator-{indicator.pk}") if can_edit_definition else None
     form = None
@@ -1959,20 +1974,6 @@ def _save_new_risk(user, form, action, activity=None):
     return risk
 
 
-def _registered_risks(request, actions):
-    raw_ids = request.POST.get("registered_risks", "") if request.method == "POST" else request.GET.get("registered", "")
-    ids = list(dict.fromkeys(int(value) for value in raw_ids.split(",") if value.isascii() and value.isdigit() and len(value) < 19))[-50:]
-    records = {
-        risk.pk: risk for risk in Risk.objects.filter(pk__in=ids, action__in=actions).select_related("activity", "action").prefetch_related("treatments__responsible")
-    }
-    return [records[pk] for pk in ids if pk in records]
-
-
-def _next_risk_registration(request, registered_risks, risk):
-    ids = [item.pk for item in registered_risks] + [risk.pk]
-    return redirect(request.path + "?" + urlencode({"new": "1", "registered": ",".join(map(str, ids))}))
-
-
 @login_required
 def risk_overview(request):
     _require_permission(request.user, "view_risk")
@@ -1980,24 +1981,17 @@ def risk_overview(request):
     units = view_scope_units(OrganizationalUnit.objects.order_by("name"), request.user)
     can_add_risk = request.user.has_perm("core.add_risk")
     creatable_actions = scope_actions(
-        StrategicAction.objects.filter(action_plan__isnull=False).select_related("artifact"), request.user
+        StrategicAction.objects.select_related("artifact"), request.user
     ).order_by("artifact__code", "code")
-    registered_risks = _registered_risks(request, creatable_actions)
     if request.method == "POST":
         _require_permission(request.user, "add_risk")
         create_form = RiskCreateForm(request.POST, actions=creatable_actions)
         if create_form.is_valid():
-            risk = _save_new_risk(request.user, create_form, create_form.cleaned_data["action"])
-            messages.success(request, "Risco cadastrado e associado à AE selecionada.")
-            if create_form.cleaned_data["register_another"]:
-                return _next_risk_registration(request, registered_risks, risk)
+            _save_new_risk(request.user, create_form, create_form.context_action)
+            messages.success(request, "Risco cadastrado e vinculado à meta.")
             return redirect("risk_overview")
     else:
-        initial = {"action": registered_risks[-1].action_id, "activity": registered_risks[-1].activity_id} if registered_risks else {}
-        create_form = RiskCreateForm(actions=creatable_actions, initial=initial)
-    activities_by_action = {}
-    for activity in create_form.fields["activity"].queryset.select_related("action_plan"):
-        activities_by_action.setdefault(activity.action_plan.action_id, []).append([activity.id, activity.title])
+        create_form = RiskCreateForm(actions=creatable_actions)
     risks = Risk.objects.filter(action__in=view_scope_actions(StrategicAction.objects.all(), request.user)).select_related(
         "action",
         "action__artifact",
@@ -2005,16 +1999,25 @@ def risk_overview(request):
         "action__coordinating_unit",
         "activity",
         "owner",
+        "target",
     ).prefetch_related("treatments")
 
     selected_plan = request.GET.get("plan", "")
     selected_unit = selected_unit_for_request(request)
     selected_status = request.GET.get("status", "")
-    selected_level = request.GET.get("level", "")
+    selected_level = request.GET.get("risk_level", request.GET.get("level", ""))
+    selected_action = request.GET.get("action", "")
+    selected_target = request.GET.get("target", "")
     if selected_plan.isdigit():
         risks = risks.filter(action__artifact__plan_id=selected_plan)
     if selected_unit.isdigit():
         risks = risks.filter(action__in=_actions_for_selected_unit(StrategicAction.objects.all(), selected_unit, request.active_plan))
+    filter_actions = StrategicAction.objects.filter(pk__in=risks.values("action_id")).order_by("code", "title")
+    filter_targets = StrategicTarget.objects.filter(pk__in=risks.values("target_id")).order_by("code", "description")
+    if selected_action.isdigit():
+        risks = risks.filter(action_id=selected_action)
+    if selected_target.isdigit():
+        risks = risks.filter(target_id=selected_target)
     if selected_status in Risk.Status.values:
         risks = risks.filter(status=selected_status)
 
@@ -2041,9 +2044,7 @@ def risk_overview(request):
         {
             "risks": risks,
             "create_form": create_form,
-            "registered_risks": registered_risks,
-            "registered_risk_ids": ",".join(str(item.pk) for item in registered_risks),
-            "activities_by_action": activities_by_action,
+            "risk_catalog": create_form.catalog,
             "has_creatable_actions": can_add_risk and creatable_actions.exists(),
             "can_add_risk": can_add_risk,
             "plans": plans,
@@ -2055,6 +2056,10 @@ def risk_overview(request):
             ],
             "selected_plan": selected_plan,
             "selected_unit": selected_unit,
+            "filter_actions": filter_actions,
+            "filter_targets": filter_targets,
+            "selected_action": selected_action,
+            "selected_target": selected_target,
             "selected_status": selected_status,
             "selected_level": selected_level,
             "critical_count": sum(risk.level >= 15 for risk in risks),
@@ -2121,22 +2126,23 @@ def _is_last_activity_without_plan_evidence(activity):
     ).filter(progress__lt=100).exists()
 
 
-def _rebalance_activity_weights(action_plan, new_weight):
-    activities = list(action_plan.activities.exclude(weight__isnull=True).order_by("position", "pk"))
-    previous = [activity for activity in activities if activity.pk != new_weight.pk]
-    previous_total = sum((activity.weight for activity in previous), Decimal("0"))
-    if previous_total + new_weight.weight <= Decimal("100") or not previous_total:
-        return False
-    available = Decimal("100") - new_weight.weight
-    assigned = Decimal("0")
-    for index, activity in enumerate(previous):
-        if index == len(previous) - 1:
-            activity.weight = available - assigned
-        else:
-            activity.weight = (available * activity.weight / previous_total).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
-            assigned += activity.weight
-        activity.save(update_fields=["weight"])
-    return True
+def _rebalance_activity_weights(action_plan, new_activity=None):
+    """Mantém cada setor dentro da sua cota, preservando o peso da atividade recém-incluída."""
+    rebalanced = []
+    activities = action_plan.activities.order_by("position", "pk")
+    for sector in sector_weights(action_plan.action, activities).values():
+        if sector["remaining"] >= 0:
+            continue
+        adjustable = [item for item in sector["activities"] if new_activity is None or item.pk != new_activity.pk]
+        fixed = sector["allocated"] - sum(item.weight for item in adjustable)
+        available = sector["quota"] - fixed
+        if len(adjustable) > available:
+            continue  # não há 1% por atividade; o formulário impede chegar aqui em novos cadastros
+        for item, weight in zip(adjustable, distribute_weights([item.weight for item in adjustable], available)):
+            item.weight = weight
+        rebalanced += adjustable
+    Activity.objects.bulk_update(rebalanced, ["weight"])
+    return bool(rebalanced)
 
 
 def _create_activity_risk(form, action, activity, user):
@@ -2169,8 +2175,68 @@ def _create_activity_risk(form, action, activity, user):
     return risk
 
 
+def _activity_indicator_options(action, request):
+    """Indicadores das metas da ação (ou de seus objetivos) e quais deles a pessoa pode aferir."""
+    user = request.user
+    if not user.has_perm("core.view_indicator"):
+        return {"indicators": None}
+    artifact_ids = []
+    artifact = action.artifact
+    while artifact:
+        artifact_ids.append(artifact.pk)
+        artifact = artifact.parent
+    indicators = Indicator.objects.filter(targets__in=StrategicTarget.objects.filter(
+        Q(action=action) | Q(action__isnull=True, artifact_id__in=artifact_ids)
+    ))
+    measurable_ids = []
+    other_plans = []
+    if user.has_perm("core.add_indicatormeasurement"):
+        measurable_ids = scope_by_unit(
+            indicators, user, "responsible_unit_id", include_unassigned=True,
+        ).values_list("pk", flat=True)
+        for plan in request.available_plans:
+            if plan.pk == action.artifact.plan_id:
+                continue
+            items = scope_by_unit(
+                Indicator.objects.exclude(artifacts__plan_id=action.artifact.plan_id),
+                user, "responsible_unit_id", include_unassigned=True, plans=[plan],
+            ).order_by("code", "name")
+            if items:
+                other_plans.append((plan, list(items)))
+    return {
+        "indicators": view_scope_by_unit(indicators, user, "responsible_unit_id", include_unassigned=True),
+        "measurable_ids": measurable_ids,
+        "other_plans": other_plans,
+    }
+
+
+def _save_activity_measurements(form, activity, request):
+    """Registra a aferição no indicador da atividade e nos relacionados de outros planos."""
+    action = activity.action_plan.action
+    plan_id = action.artifact.plan_id
+    other_plan_ids = [plan.pk for plan in request.available_plans if plan.pk != plan_id]
+    for item, measurement_form in form.measurement_forms:
+        is_main = item.pk == activity.indicator_id
+        plan_ids = [plan_id] if is_main else other_plan_ids
+        indicator = Indicator.objects.prefetch_related(
+            Prefetch("artifacts", queryset=PlanArtifact.objects.filter(plan_id__in=plan_ids).select_related("plan")),
+            Prefetch("targets", queryset=StrategicTarget.objects.filter(artifact__plan_id__in=plan_ids).select_related("artifact__plan")),
+            "measurements",
+        ).get(pk=item.pk)
+        measurement = measurement_form.instance
+        measurement.measured_by = request.user
+        if not is_main:
+            # A atividade é de outro plano: fica a referência de origem, sem vínculo direto.
+            source = f"{action.artifact.plan.acronym} · {action.code} · {activity.title}"
+            measurement.source_reference = Truncator(source).chars(255)
+        _save_indicator_measurement(measurement_form, indicator, request.user)
+        if is_main:
+            measurement.activities.add(activity)
+
+
 @login_required
 @permission_required("core.view_actionplan", raise_exception=True)
+@transaction.atomic
 def action_plan_detail(request, action_id):
     action = get_object_or_404(
         (view_scope_actions if request.method == "GET" else scope_actions)(
@@ -2191,23 +2257,25 @@ def action_plan_detail(request, action_id):
         return redirect("action_plan_detail", action_id=action.id)
 
     form = None
-    activity_risk_formset = ActivityPlanningRiskFormSet(prefix="activity-risks") if request.user.has_perm("core.add_risk") else None
+    indicator_options = _activity_indicator_options(action, request)
+    activity_risk_formset = ActivityPlanningRiskFormSet(form_kwargs={"target_action": action}, prefix="activity-risks") if request.user.has_perm("core.add_risk") else None
     if action_plan:
         if request.method == "POST" and request.POST.get("operation") == "add_activity":
             _require_permission(request.user, "add_activity")
             _require_permission(request.user, "add_risk")
+            ActionPlan.objects.select_for_update().get(pk=action_plan.pk)
             activity_risk_formset = ActivityPlanningRiskFormSet(
-                request.POST, prefix="activity-risks",
+                request.POST, form_kwargs={"target_action": action}, prefix="activity-risks",
             )
             has_risk_forms = "activity-risks-TOTAL_FORMS" in request.POST
             risks_valid = not has_risk_forms or activity_risk_formset.is_valid()
-            form = ActivityForm(request.POST, action_plan=action_plan)
+            form = ActivityForm(request.POST, action_plan=action_plan, **indicator_options)
             if form.is_valid():
-                current_total = action_plan.activities.aggregate(total=Sum("weight"))["total"] or Decimal("0")
-                if current_total + form.cleaned_data["weight"] > Decimal("100") and request.POST.get("confirm_rebalance") != "1":
+                sector = sector_weights(action, action_plan.activities.all())[form.cleaned_data["execution_unit"].pk]
+                if form.cleaned_data["weight"] > sector["remaining"] and request.POST.get("confirm_rebalance") != "1":
                     form.add_error(
                         "weight",
-                        "O total ultrapassaria 100%. Confirme a redistribuição dos pesos ou informe um peso menor.",
+                        "A cota do setor seria ultrapassada. Confirme a redistribuição dos pesos ou informe um peso menor.",
                     )
             if form.is_valid() and risks_valid:
                 with transaction.atomic():
@@ -2215,6 +2283,8 @@ def action_plan_detail(request, action_id):
                     activity.action_plan = action_plan
                     activity.position = (action_plan.activities.aggregate(last_position=Max("position"))["last_position"] or 0) + 1
                     activity.save()
+                    form.save_m2m()
+                    _save_activity_measurements(form, activity, request)
                     rebalanced = _rebalance_activity_weights(action_plan, activity)
                     _sync_action_progress(action, action_plan)
                     if has_risk_forms:
@@ -2222,15 +2292,15 @@ def action_plan_detail(request, action_id):
                             if risk_form.cleaned_data and not risk_form.cleaned_data.get("DELETE"):
                                 _save_new_risk(request.user, risk_form, action, activity=activity)
                 if rebalanced:
-                    messages.success(request, "Atividade incluída. Os pesos anteriores foram redistribuídos para totalizar 100%.")
+                    messages.success(request, "Atividade incluída. Os pesos das demais atividades foram redistribuídos dentro da cota do setor.")
                 else:
                     messages.success(request, "Atividade incluída no plano de ação.")
                 return redirect("action_plan_detail", action_id=action.id)
         else:
-            form = ActivityForm(action_plan=action_plan)
+            form = ActivityForm(action_plan=action_plan, **indicator_options)
 
     if action_plan:
-        qs = action_plan.activities.select_related("executor", "financial_responsible_unit").all()
+        qs = action_plan.activities.select_related("executor", "financial_responsible_unit", "indicator").all()
         if request.GET.get("sort") == "peso":
             qs = qs.order_by("-weight", "position", "pk")
         activities = list(qs)
@@ -2242,6 +2312,7 @@ def action_plan_detail(request, action_id):
     targets = list(StrategicTarget.objects.filter(Q(action=action) | Q(action__isnull=True, artifact=objective)).prefetch_related("indicators").distinct()) if objective else []
     associated_results = [{"target": target, "indicators": list(target.indicators.all())} for target in targets]
     allocated_weight = sum((activity.weight for activity in activities), 0)
+    sectors = sector_weights(action, activities)
     context = {
         "action": action,
         "action_plan": action_plan,
@@ -2249,6 +2320,8 @@ def action_plan_detail(request, action_id):
         "associated_results": associated_results,
         "form": form,
         "activity_risk_formset": activity_risk_formset,
+        "sectors": list(sectors.values()),
+        "sector_quotas": {pk: {"quota": row["quota"], "allocated": row["allocated"]} for pk, row in sectors.items()},
         "allocated_weight": allocated_weight,
         "remaining_weight": 100 - allocated_weight,
         "can_edit_plan": bool(action_plan) and not request.read_only_other_unit and (request.user.has_perm("core.change_actionplan") or request.user.has_perm("core.change_strategicaction")),
@@ -2282,6 +2355,9 @@ def action_plan_edit(request, action_id):
                     action_form.save()
                 if manager_form is not None:
                     manager_form.save()
+                # Incluir ou retirar setores muda as cotas da ação.
+                if _rebalance_activity_weights(action_plan):
+                    _sync_action_progress(action, action_plan)
             messages.success(request, "Informações do plano de ação atualizadas.")
             return redirect("action_plan_detail", action_id=action.pk)
     return render(request, "core/action_plan_form.html", {
@@ -2477,19 +2553,29 @@ def _get_activity_for_action(user, action_id, activity_id, for_view=False):
 
 @login_required
 @permission_required("core.change_activity", raise_exception=True)
+@transaction.atomic
 def activity_edit(request, action_id, activity_id):
     activity = _get_activity_for_action(request.user, action_id, activity_id)
     action = activity.action_plan.action
+    indicator_options = _activity_indicator_options(action, request)
     if request.method == "POST":
-        form = ActivityForm(request.POST, instance=activity, action_plan=activity.action_plan)
+        ActionPlan.objects.select_for_update().get(pk=activity.action_plan_id)
+        form = ActivityForm(request.POST, instance=activity, action_plan=activity.action_plan, **indicator_options)
         if form.is_valid():
             form.save()
+            _save_activity_measurements(form, activity, request)
+            _rebalance_activity_weights(activity.action_plan)
             _sync_action_progress(action, activity.action_plan)
             messages.success(request, "Atividade atualizada.")
             return redirect("action_plan_detail", action_id=action.id)
     else:
-        form = ActivityForm(instance=activity, action_plan=activity.action_plan)
-    return render(request, "core/activity_form.html", {"activity": activity, "action": action, "form": form})
+        form = ActivityForm(instance=activity, action_plan=activity.action_plan, **indicator_options)
+    last_measurement = None
+    if activity.pk and request.user.has_perm("core.view_indicatormeasurement"):
+        last_measurement = activity.indicator_measurements.select_related("indicator").first()
+    return render(request, "core/activity_form.html", {
+        "activity": activity, "action": action, "form": form, "last_measurement": last_measurement,
+    })
 
 
 @login_required
@@ -2513,7 +2599,6 @@ def evidence_file(request, action_id, activity_id, evidence_id):
 def activity_follow_up(request, action_id, activity_id):
     activity = _get_activity_for_action(request.user, action_id, activity_id, for_view=request.method == "GET")
     action = activity.action_plan.action
-    registered_risks = [item for item in _registered_risks(request, StrategicAction.objects.filter(pk=action.pk)) if item.activity_id == activity.pk]
     request.read_only_other_unit = not scope_actions(StrategicAction.objects.all(), request.user).filter(pk=action.id).exists()
     operation = request.POST.get("operation") if request.method == "POST" else ""
     follow_up_permissions = {
@@ -2591,10 +2676,10 @@ def activity_follow_up(request, action_id, activity_id):
 
     evidence_form = ActivityEvidenceForm(prefix="evidence", initial={"title": activity.expected_delivery})
     blocker_form = ActivityBlockerForm(prefix="blocker")
-    risk_form = ActivityRiskForm(prefix="risk")
+    risk_form = ActivityRiskForm(target_action=action, prefix="risk")
     selectable_risks = action.risks.filter(activity=activity).order_by("title") if can_view["risks"] else Risk.objects.none()
     risk_report_form = ActivityRiskReportForm(risks=selectable_risks, can_create=request.user.has_perm("core.add_risk"), prefix="risk-report")
-    unforeseen_form = UnforeseenActivityRiskForm(prefix="unforeseen")
+    unforeseen_form = UnforeseenActivityRiskForm(target_action=action, prefix="unforeseen")
     occurrence_form = RiskMaterializationForm(action=action, prefix="occurrence")
 
     if operation == "report_risk":
@@ -2615,7 +2700,7 @@ def activity_follow_up(request, action_id, activity_id):
             current_occurrence = selected_risk.materializations.first() if selected_risk else None
             save_occurrence = materialized and (current_occurrence is None or risk_report_form.cleaned_data["edit_materialization"])
             if selected_risk is None:
-                unforeseen_form = UnforeseenActivityRiskForm(request.POST, prefix="unforeseen")
+                unforeseen_form = UnforeseenActivityRiskForm(request.POST, target_action=action, prefix="unforeseen")
                 valid = unforeseen_form.is_valid()
             if save_occurrence and selected_risk is None:
                 _require_permission(request.user, "add_riskmaterialization")
@@ -2676,10 +2761,6 @@ def activity_follow_up(request, action_id, activity_id):
                 activity.risk_checked = True
                 activity.save(update_fields=["risk_checked"])
                 messages.success(request, "Risco registrado no acompanhamento da atividade.")
-                if unforeseen_form.is_bound and unforeseen_form.cleaned_data.get("register_another"):
-                    response = _next_risk_registration(request, registered_risks, selected_risk)
-                    response["Location"] += "#riscos"
-                    return response
                 return redirect(reverse("activity_follow_up", args=[action.id, activity.id]) + "#riscos")
 
 
@@ -2744,7 +2825,7 @@ def activity_follow_up(request, action_id, activity_id):
             messages.success(request, "Impedimento registrado na atividade.")
             return redirect("activity_follow_up", action_id=action.id, activity_id=activity.id)
     elif operation == "add_risk":
-        risk_form = ActivityRiskForm(request.POST, prefix="risk")
+        risk_form = ActivityRiskForm(request.POST, target_action=action, prefix="risk")
         valid = risk_form.is_valid()
         if valid and risk_form.cleaned_data["status"] == Risk.Status.MATERIALIZED and not action.can_materialize_risks:
             risk_form.add_error("status", "Só é possível materializar um risco com plano de ação em andamento.")
@@ -2898,8 +2979,6 @@ def activity_follow_up(request, action_id, activity_id):
             "risk_report_form": risk_report_form,
             "risk_prefill": risk_prefill,
             "unforeseen_form": unforeseen_form,
-            "registered_risks": registered_risks,
-            "registered_risk_ids": ",".join(str(item.pk) for item in registered_risks),
             "occurrence_form": occurrence_form,
         },
     )
@@ -2916,19 +2995,15 @@ def risk_map(request, action_id):
     )
     request.read_only_other_unit = not scope_actions(StrategicAction.objects.all(), request.user).filter(pk=action.id).exists()
     action_plan = get_object_or_404(ActionPlan, action=action)
-    registered_risks = _registered_risks(request, StrategicAction.objects.filter(pk=action.pk))
     if request.method == "POST":
         _require_permission(request.user, "add_risk")
         form = RiskIdentificationForm(request.POST, action_plan=action_plan)
         if form.is_valid():
             risk = _save_new_risk(request.user, form, action)
             messages.success(request, "Risco incluído no mapa do plano de ação.")
-            if form.cleaned_data["register_another"]:
-                return _next_risk_registration(request, registered_risks, risk)
             return redirect("risk_detail", action_id=action.id, risk_id=risk.id)
     else:
-        initial = {"activity": registered_risks[-1].activity_id} if registered_risks else {}
-        form = RiskIdentificationForm(action_plan=action_plan, initial=initial)
+        form = RiskIdentificationForm(action_plan=action_plan)
 
     risks = action.risks.select_related("activity", "owner").prefetch_related(
         "assessments", "treatments", "materializations", "acceptances"
@@ -2941,8 +3016,6 @@ def risk_map(request, action_id):
             "action_plan": action_plan,
             "risks": risks,
             "form": form,
-            "registered_risks": registered_risks,
-            "registered_risk_ids": ",".join(str(item.pk) for item in registered_risks),
             "can_add_risk": not request.read_only_other_unit and request.user.has_perm("core.add_risk"),
             "can_edit_risk": not request.read_only_other_unit and request.user.has_perm("core.change_risk"),
         },
@@ -2994,7 +3067,6 @@ def risk_detail(request, action_id, risk_id):
     risk = _get_risk_for_action(request.user, action_id, risk_id, for_view=request.method == "GET")
     action = risk.action
     request.read_only_other_unit = not scope_actions(StrategicAction.objects.all(), request.user).filter(pk=action.id).exists()
-    action_plan = ActionPlan.objects.filter(action=action).first()  # a AE pode ter risco sem plano de ação iniciado
     # Serialize changes to the single acceptance/response for this risk.
     Risk.objects.select_for_update().get(pk=risk.pk)
     current_treatment = risk.treatments.first()
@@ -3046,7 +3118,7 @@ def risk_detail(request, action_id, risk_id):
         messages.success(request, "Resposta excluída." if operation == "delete_treatment" else "Aceite excluído.")
         section = "tratamento" if operation == "delete_treatment" else "alcada"
         return redirect(reverse("risk_detail", args=[action.id, risk.id]) + "#" + section)
-    identity_form = RiskIdentityForm(instance=risk, action_plan=action_plan, prefix="identity")
+    identity_form = RiskIdentityForm(instance=risk, prefix="identity")
     editing_assessment = None
     assessment_id = request.POST.get("assessment_id") if operation == "edit_assessment" else request.GET.get("editar_avaliacao")
     if assessment_id:
@@ -3069,7 +3141,6 @@ def risk_detail(request, action_id, risk_id):
         identity_form = RiskIdentityForm(
             request.POST,
             instance=risk,
-            action_plan=action_plan,
             prefix="identity",
         )
         if identity_form.is_valid():

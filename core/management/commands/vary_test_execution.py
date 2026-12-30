@@ -1,7 +1,7 @@
 """Varia somente as atividades identificadas no manifesto da carga [TESTE]."""
 import json
 from copy import deepcopy
-from decimal import Decimal, ROUND_DOWN
+from decimal import Decimal
 from pathlib import Path
 
 from django.conf import settings
@@ -9,6 +9,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
+from core.activity_weights import distribute_weights
 from core.models import Activity, QuarterlySectorReport, StrategicAction
 from core.quarterly_reports import _snapshot
 from core.views import _sync_action_progress
@@ -45,7 +46,7 @@ class Command(BaseCommand):
                     title=f'{manifest["batch"]} {action.code} — Entrega complementar {number}',
                     description='[TESTE] Entrega simulada para variar a quantidade de atividades.',
                     expected_delivery='[TESTE] Produto fictício para validar a execução.',
-                    weight=0, progress=1, status='EM_ANDAMENTO', position=103 + number,
+                    weight=1, progress=1, status='EM_ANDAMENTO', position=103 + number,
                     start_date=base[0].start_date, end_date=base[0].end_date,
                 )
                 extras.append(activity)
@@ -60,14 +61,13 @@ class Command(BaseCommand):
             group = base + extras[:desired_count - 3]
             original_weight = sum((a.weight for a in plan.activities.exclude(pk__in=ids)), Decimal('0'))
             available = max(Decimal('0'), Decimal('100') - original_weight)
-            first_weight = (available * Decimal('.02')).quantize(Decimal('.01'), rounding=ROUND_DOWN)
-            other_weight = ((available - first_weight) / (len(group) - 1)).quantize(Decimal('.01'), rounding=ROUND_DOWN)
+            if available < len(group):
+                raise CommandError(f'{action.code}: peso disponível insuficiente para as atividades de teste.')
+            weights = distribute_weights([2 * (len(group) - 1)] + [98] * (len(group) - 1), int(available))
             goal = Decimal([5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 100][index % 11])
             other_progress = ((goal - 2) / Decimal('.98')).quantize(Decimal('.01'))
-            assigned = Decimal('0')
             for number, activity in enumerate(group):
-                activity.weight = first_weight if number == 0 else available - assigned if number == len(group) - 1 else other_weight
-                assigned += activity.weight
+                activity.weight = weights[number]
                 activity.progress = Decimal('100') if number == 0 or goal == 100 else other_progress
                 activity.status = 'CONCLUIDA' if activity.progress == 100 else 'EM_ANDAMENTO'
                 activity.save(update_fields=['weight', 'progress', 'status'])

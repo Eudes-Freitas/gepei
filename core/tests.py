@@ -374,7 +374,7 @@ class DashboardAndRiskTests(TestCase):
             plan, _ = ActionPlan.objects.get_or_create(action=action, defaults={"manager": self.user})
             kwargs["activity"] = Activity.objects.create(
                 action_plan=plan, executor=self.user, title="Atividade do risco",
-                weight=0, end_date=action.due_date or date(2026, 12, 31),
+                weight=1, end_date=action.due_date or date(2026, 12, 31),
             )
         return Risk.objects.create(**kwargs)
     def test_risk_treatment_requires_an_explicit_response_without_blank_option(self):
@@ -2183,7 +2183,7 @@ class DashboardAndRiskTests(TestCase):
             self.assertEqual(_indicator_signal(indicator, year="2025")["code"], code)
         self.assertEqual(_indicator_signal(indicator, year="2025")["achievement"], 0)
         signal = _indicator_pace(indicator, measurement, Decimal("15"), year="2024")
-        self.assertEqual(signal["label"], "Não avaliado")
+        self.assertEqual(signal["label"], "Não aferido")
         measurement.baseline_date = None
         measurement.expected_value = 100
         measurement.measured_value = "90"
@@ -2212,10 +2212,9 @@ class DashboardAndRiskTests(TestCase):
         signal = page.context["indicator_rows"][0]["signal"]
         self.assertEqual(signal["evaluation_date"], date(2025, 12, 31))
         self.assertAlmostEqual(signal["achievement"], 60.2, places=1)
-        self.assertEqual(signal["code"], "red")
+        self.assertEqual(signal["code"], "orange")
         self.assertContains(page, "Como o tempo entra no cálculo")
         self.assertContains(page, "Índice de cumprimento do ritmo")
-        self.assertContains(page, "Ritmo avaliado em 31/12/2025")
         page = self.client.get("/indicadores/")
         self.assertEqual(page.context["selected_year"], "")
         self.assertEqual(page.context["indicator_rows"][0]["signal"]["evaluation_date"], plan.end_date)
@@ -2488,6 +2487,48 @@ class DashboardAndRiskTests(TestCase):
         self.assertNotContains(response, "40,00%")
         self.assertNotContains(response, "25,00%")
 
+    def test_action_weight_is_split_equally_between_sectors(self):
+        from .activity_weights import split_equally
+        self.assertEqual([split_equally(count) for count in (1, 2, 3)], [[100], [50, 50], [34, 33, 33]])
+        self.assertTrue(all(sum(split_equally(count)) == 100 for count in range(1, 13)))
+        self.client.force_login(self.user)
+        second = OrganizationalUnit.objects.create(organization=self.unit.organization, name="Segundo setor", acronym="S2", unit_type=OrganizationalUnit.UnitType.SECTOR)
+        self.action.participating_units.add(second)
+        plan = ActionPlan.objects.create(action=self.action, manager=self.user)
+        url = f"/planos-de-acao/{self.action.pk}/"
+        payload = {
+            "operation": "add_activity", "title": "A", "executor": self.user.pk, "execution_unit": self.unit.pk, "weight": "50",
+            "start_date": "2026-01-01", "end_date": "2026-12-31", "requires_financial_resource": "NAO",
+        }
+        self.assertIn("weight", self.client.post(url, {**payload, "weight": "51"}).context["form"].errors)
+        self.assertRedirects(self.client.post(url, payload), url)
+        self.assertRedirects(self.client.post(url, {**payload, "title": "B", "execution_unit": second.pk, "weight": "40"}), url)
+        page = self.client.get(url)
+        self.assertEqual([(row["unit"], row["quota"], row["allocated"], row["remaining"]) for row in page.context["sectors"]],
+                         [(self.unit, 50, 50, 0), (second, 50, 40, 10)])
+
+        # Exceder a cota pede confirmação e só mexe nas atividades do próprio setor.
+        extra = {**payload, "title": "C", "execution_unit": second.pk, "weight": "30"}
+        self.assertContains(self.client.post(url, extra), "A cota do setor seria ultrapassada")
+        self.assertRedirects(self.client.post(url, {**extra, "confirm_rebalance": "1"}), url)
+        weights = lambda: dict(plan.activities.values_list("title", "weight"))
+        self.assertEqual(weights(), {"A": 50, "B": 20, "C": 30})
+
+        # Na edição, trocar de setor respeita a cota do destino.
+        activity = plan.activities.get(title="B")
+        edit = {**payload, "title": "B", "weight": "20", "progress": "0", "status": activity.status}
+        response = self.client.post(f"{url}atividades/{activity.pk}/editar/", edit)
+        self.assertIn("weight", response.context["form"].errors)
+
+        # Um terceiro setor reduz as cotas e os pesos acompanham.
+        third = OrganizationalUnit.objects.create(organization=self.unit.organization, name="Terceiro setor", acronym="S3", unit_type=OrganizationalUnit.UnitType.SECTOR)
+        response = self.client.post(f"{url}editar/", {
+            "action-title": self.action.title, "action-status": self.action.status,
+            "action-participating_units": [second.pk, third.pk], "plan-manager": self.user.pk,
+        })
+        self.assertRedirects(response, url)
+        self.assertEqual(weights(), {"A": 34, "B": 13, "C": 20})
+
     def test_adding_activity_rebalances_weights_and_rejects_more_than_100(self):
         self.client.login(username="copin", password="senha-segura")
         action_plan = ActionPlan.objects.create(action=self.action, manager=self.user)
@@ -2529,9 +2570,12 @@ class DashboardAndRiskTests(TestCase):
         self.assertEqual(action_plan.activities.get(title="Terceira").progress, 0)
         self.assertContains(self.client.get(detail_url), "Peso distribuído</span><strong>100%</strong>", html=False)
 
-        response = self.client.post(detail_url, {**payload, "weight": "101"})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(action_plan.activities.count(), 3)
+        for invalid in ("0", "1.5", "101", "99"):
+            with self.subTest(weight=invalid):
+                response = self.client.post(detail_url, {**payload, "weight": invalid, "confirm_rebalance": "1"})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(action_plan.activities.count(), 3)
+
 
     def test_user_can_edit_move_and_delete_an_activity(self):
         self.client.login(username="copin", password="senha-segura")
@@ -2737,8 +2781,8 @@ class DashboardAndRiskTests(TestCase):
     def test_follow_up_cards_edit_evidence_and_blocker_with_scope_and_permissions(self):
         self.client.force_login(self.user)
         plan = ActionPlan.objects.create(action=self.action, manager=self.user)
-        activity = Activity.objects.create(action_plan=plan, executor=self.user, title="Atividade editável", weight=100, end_date=date(2026, 12, 31))
-        other = Activity.objects.create(action_plan=plan, executor=self.user, title="Outra atividade", weight=0, end_date=date(2026, 12, 31))
+        activity = Activity.objects.create(action_plan=plan, executor=self.user, title="Atividade editável", weight=99, end_date=date(2026, 12, 31))
+        other = Activity.objects.create(action_plan=plan, executor=self.user, title="Outra atividade", weight=1, end_date=date(2026, 12, 31))
         risk = self.create_risk(action=self.action, activity=activity, owner=self.user, title="Risco editável", cause="Teste", probability=2, impact=3)
         blocker = ActivityBlocker.objects.create(activity=activity, created_by=self.user, resolution_owner=self.user, description="Impedimento original", status=ActivityBlocker.Status.IN_TREATMENT)
         url = f"/planos-de-acao/{self.action.pk}/atividades/{activity.pk}/acompanhar/"
@@ -2789,8 +2833,8 @@ class DashboardAndRiskTests(TestCase):
     def test_follow_up_evidence_actions_and_deletion_reopen_activity(self):
         self.client.force_login(self.user)
         plan = ActionPlan.objects.create(action=self.action, manager=self.user)
-        activity = Activity.objects.create(action_plan=plan, executor=self.user, title="Atividade", weight=100, progress=100, status=StrategicAction.Status.COMPLETED, end_date=date(2026, 12, 31))
-        other = Activity.objects.create(action_plan=plan, executor=self.user, title="Outra", weight=0, end_date=date(2026, 12, 31))
+        activity = Activity.objects.create(action_plan=plan, executor=self.user, title="Atividade", weight=99, progress=100, status=StrategicAction.Status.COMPLETED, end_date=date(2026, 12, 31))
+        other = Activity.objects.create(action_plan=plan, executor=self.user, title="Outra", weight=1, end_date=date(2026, 12, 31))
         url = f"/planos-de-acao/{self.action.pk}/atividades/{activity.pk}/acompanhar/"
         with tempfile.TemporaryDirectory() as root, override_settings(MEDIA_ROOT=root):
             evidence = ActivityEvidence.objects.create(activity=activity, created_by=self.user, title="Documento", evidence_type="ANEXO", attachment=SimpleUploadedFile("documento.txt", b"conteudo"))
@@ -2962,93 +3006,122 @@ class DashboardAndRiskTests(TestCase):
         self.assertContains(response, "Unidade não enviou os dados")
         self.assertContains(response, "Atraso na consolidação")
 
-    def test_risk_can_be_registered_from_overview_linked_to_chosen_action(self):
-        self.client.login(username="copin", password="senha-segura")
-        plan = ActionPlan.objects.create(action=self.action, manager=self.user)
-        activity = Activity.objects.create(action_plan=plan, executor=self.user, title="Coletar dados", weight=100, end_date=self.action.due_date)
-        payload = {
-            "activity": activity.id,
-            "action": self.action.id,
-            "title": "Atraso no envio",
-            "cause": "Equipe sobrecarregada",
-            "owner": self.user.id,
-            "probability": 2,
-            "impact": 3,
-            "occurrence_timing": Risk.OccurrenceTiming.UNKNOWN,
-            "treatment_decision": RiskTreatment.Decision.MITIGATE,
-            "treatment_responsible": self.user.id,
-        }
-        response = self.client.get("/riscos/")
-        self.assertContains(response, "Cadastrar risco")
-
-        response = self.client.post("/riscos/", payload)
-        self.assertEqual(response.status_code, 302)
-        risk = Risk.objects.get(title="Atraso no envio")
-        self.assertEqual(risk.action, self.action)
-        self.assertEqual(risk.status, Risk.Status.IN_TREATMENT)
-        self.assertEqual(RiskAssessment.objects.get(risk=risk).level, 6)
-
-        response = self.client.post("/riscos/", {**payload, "title": "Sem AE", "action": ""})
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(Risk.objects.filter(title="Sem AE").exists())
-
-    def test_risk_creation_requires_context_timing_and_response_and_can_continue(self):
+    def test_risk_registration_requires_only_target_and_uses_optional_filters(self):
         self.client.force_login(self.user)
-        plan = ActionPlan.objects.create(action=self.action, manager=self.user)
-        activity = Activity.objects.create(action_plan=plan, executor=self.user, title="Coletar dados", weight=100, end_date=self.action.due_date)
-        responsible = User.objects.create_user(username="tratamento")
+        objective = PlanArtifact.objects.create(plan=self.artifact.plan, artifact_type="OBJETIVO", code="OE RISCO", title="Objetivo do risco")
+        other_objective = PlanArtifact.objects.create(plan=self.artifact.plan, artifact_type="OBJETIVO", code="OE OUTRO", title="Outro objetivo")
+        action = StrategicAction.objects.create(artifact=objective, coordinating_unit=self.unit, code="AE RISCO", title="Ação do risco")
+        other_action = StrategicAction.objects.create(artifact=other_objective, coordinating_unit=self.unit, code="AE OUTRA", title="Outra ação")
+        target = StrategicTarget.objects.create(artifact=objective, code="MT RISCO", description="Meta do risco")
         payload = {
-            "action": self.action.pk, "activity": activity.pk,
-            "title": "Risco obrigatório", "cause": "Dados pendentes",
+            "target": target.pk, "title": "Risco da meta", "cause": "Dados pendentes",
             "probability": 2, "impact": 3,
             "occurrence_timing": Risk.OccurrenceTiming.ANY_TIME,
-            "treatment_decision": RiskTreatment.Decision.MITIGATE,
-            "treatment_responsible": responsible.pk,
+            "treatment_decision": RiskTreatment.Decision.ACCEPT,
+            "treatment_responsible": self.user.pk,
         }
         page = self.client.get("/riscos/")
-        self.assertNotContains(page, 'name="owner"')
-        self.assertContains(page, "Cadastrar outro risco")
-        for field in ("action", "activity", "occurrence_timing", "treatment_decision", "treatment_responsible"):
+        self.assertNotIn("activity", page.context["create_form"].fields)
+        self.assertNotContains(page, "Cadastrar outro risco")
+        content = page.content.decode()
+        self.assertLess(content.index('id="id_objective"'), content.index('id="id_action"'))
+        self.assertLess(content.index('id="id_action"'), content.index('id="id_target"'))
+
+        for field in ("target", "occurrence_timing", "treatment_decision", "treatment_responsible"):
             with self.subTest(field=field):
                 response = self.client.post("/riscos/", {**payload, field: ""})
-                self.assertEqual(response.status_code, 200)
                 self.assertIn(field, response.context["create_form"].errors)
-                self.assertFalse(Risk.objects.exists())
-        other_action = StrategicAction.objects.create(artifact=self.artifact, coordinating_unit=self.unit, code="AE OUTRA", title="Outra ação")
-        other_plan = ActionPlan.objects.create(action=other_action, manager=self.user)
-        other_activity = Activity.objects.create(action_plan=other_plan, executor=self.user, title="Outra atividade", weight=100, end_date=self.action.due_date)
-        response = self.client.post("/riscos/", {**payload, "activity": other_activity.pk})
-        self.assertIn("activity", response.context["create_form"].errors)
+        for filters in ({"action": other_action.pk}, {"objective": other_objective.pk}):
+            with self.subTest(filters=filters):
+                response = self.client.post("/riscos/", {**payload, **filters})
+                self.assertIn("target", response.context["create_form"].errors)
         self.assertFalse(Risk.objects.exists())
-        response = self.client.post("/riscos/", {**payload, "register_another": "on"}, follow=True)
-        risk_id = Risk.objects.get().pk
-        self.assertEqual(response.redirect_chain, [(f"/riscos/?new=1&registered={risk_id}", 302)])
-        self.assertEqual([item.pk for item in response.context["registered_risks"]], [risk_id])
-        self.assertContains(response, '<details class="registered-risk">')
-        self.assertContains(response, 'data-next-risk')
-        self.assertEqual(response.context["create_form"].initial["activity"], activity.pk)
-        self.assertContains(response, "data-open-on-load")
-        self.assertFalse(response.context["create_form"].is_bound)
-        risk = Risk.objects.get()
-        self.assertEqual(risk.treatments.get().responsible, responsible)
-        self.assertEqual(risk.activity, activity)
-        map_url = f"/planos-de-acao/{self.action.pk}/riscos/"
-        response = self.client.post(map_url, {**payload, "title": "Segundo risco", "register_another": "on", "registered_risks": str(risk_id)}, follow=True)
-        second_id = Risk.objects.get(title="Segundo risco").pk
-        self.assertEqual(response.redirect_chain, [(map_url + f"?new=1&registered={risk_id}%2C{second_id}", 302)])
-        self.assertEqual([item.pk for item in response.context["registered_risks"]], [risk_id, second_id])
-        self.assertContains(response, "data-open-on-load")
-        self.assertEqual(activity.risks.count(), 2)
-        registered_ids = f"{risk_id},{second_id}"
-        response = self.client.post(map_url, {**payload, "title": "", "register_another": "on", "registered_risks": registered_ids})
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("title", response.context["form"].errors)
-        self.assertEqual([item.pk for item in response.context["registered_risks"]], [risk_id, second_id])
-        self.assertEqual(activity.risks.count(), 2)
-        response = self.client.post(map_url, {**payload, "title": "Terceiro risco", "register_another": "on", "registered_risks": registered_ids}, follow=True)
-        third = Risk.objects.get(title="Terceiro risco")
-        self.assertEqual([item.pk for item in response.context["registered_risks"]], [risk_id, second_id, third.pk])
-        self.assertEqual(activity.risks.count(), 3)
+
+        for index, filters in enumerate(({}, {"objective": objective.pk}, {"action": action.pk})):
+            with self.subTest(filters=filters):
+                self.assertRedirects(self.client.post("/riscos/", {**payload, **filters, "title": f"Risco {index}"}), "/riscos/")
+                risk = Risk.objects.get(title=f"Risco {index}")
+                self.assertEqual((risk.target, risk.action, risk.activity), (target, action, None))
+
+    def test_activity_records_indicator_measurement_and_repeats_it_in_other_plans(self):
+        plan = self.artifact.plan
+        indicator = Indicator.objects.create(code="IE 01", name="Capacitados", unit_of_measure="%", baseline="0", responsible_unit=self.unit)
+        indicator.artifacts.add(self.artifact)
+        target = StrategicTarget.objects.create(artifact=self.artifact, code="MT 01", target_value="100")
+        target.indicators.add(indicator)
+        others = []
+        for acronym in ("PESP", "SEM ACESSO"):
+            other_plan = Plan.objects.create(name=acronym, acronym=acronym, plan_type=Plan.PlanType.PESP, start_date=date(2022, 1, 1), end_date=date(2031, 12, 31))
+            artifact = PlanArtifact.objects.create(plan=other_plan, artifact_type="ACAO", code=acronym, title=acronym)
+            other = Indicator.objects.create(code=f"IND {acronym}", name=acronym, unit_of_measure="pessoas")
+            other.artifacts.add(artifact)
+            others.append(other)
+        related, forbidden = others
+        group = Group.objects.create(name="Dois planos")
+        self.user.groups.add(group)
+        plan.access_groups.add(group)
+        related.artifacts.get().plan.access_groups.add(group)
+        self.client.force_login(self.user)
+        action_plan = ActionPlan.objects.create(action=self.action, manager=self.user)
+        url = f"/planos-de-acao/{self.action.pk}/"
+        page = self.client.get(url)
+        self.assertContains(page, 'title="Relacionar a outro indicador"')
+        self.assertContains(page, "IND PESP")
+        self.assertNotContains(page, "IND SEM ACESSO")
+        payload = {
+            "operation": "add_activity", "title": "Realizar cursos", "executor": self.user.pk, "weight": "10",
+            "start_date": "2026-01-01", "end_date": "2026-12-31", "requires_financial_resource": "NAO",
+            "indicator": indicator.pk, "related_indicators": [related.pk],
+            "measurement_date": "2026-05-10", "measured_value": "12",
+        }
+        for changes, field in (
+            ({"indicator": ""}, "indicator"), ({"measurement_date": ""}, "measurement_date"),
+            ({"measured_value": "150"}, "measured_value"), ({"measured_value": "12,5"}, "measured_value"),
+            ({"related_indicators": [forbidden.pk]}, "related_indicators"),
+        ):
+            with self.subTest(field=field, changes=changes):
+                response = self.client.post(url, {**payload, **changes})
+                self.assertIn(field, response.context["form"].errors)
+        self.assertFalse(Activity.objects.exists())
+        self.assertFalse(IndicatorMeasurement.objects.exists())
+
+        self.assertRedirects(self.client.post(url, payload), url)
+        activity = action_plan.activities.get()
+        self.assertEqual(activity.indicator, indicator)
+        self.assertEqual(list(activity.related_indicators.all()), [related])
+        measurement = indicator.measurements.get()
+        self.assertEqual((measurement.measured_value, measurement.period_end, measurement.measured_by), ("12", date(2026, 5, 10), self.user))
+        self.assertEqual(list(measurement.activities.all()), [activity])
+        preview = self.client.get(f"/indicadores/{indicator.pk}/", {"preview_measurement": "2026-05-10"}).json()
+        self.assertEqual(Decimal(preview["expected"].replace(",", ".")), measurement.expected_value)
+        self.assertEqual(preview["unit"], "%")
+        copy = related.measurements.get()
+        self.assertEqual((copy.measured_value, copy.period_end), ("12", date(2026, 5, 10)))
+        self.assertIn("Realizar cursos", copy.source_reference)
+
+        # Editar sem informar valor não duplica a aferição nem apaga vínculos de planos inacessíveis.
+        activity.related_indicators.add(forbidden)
+        edit_url = f"{url}atividades/{activity.pk}/editar/"
+        self.assertContains(self.client.get(edit_url), "Última aferição desta atividade")
+        response = self.client.post(edit_url, {**payload, "related_indicators": [], "measured_value": "", "progress": "0", "status": activity.status})
+        self.assertRedirects(response, url)
+        self.assertEqual(list(activity.related_indicators.all()), [forbidden])
+        self.assertEqual(IndicatorMeasurement.objects.count(), 2)
+
+    def test_editing_risk_identity_keeps_activity_link_without_asking_for_it(self):
+        self.client.force_login(self.user)
+        target = StrategicTarget.objects.create(artifact=self.artifact, code="MT EDIT", description="Meta")
+        risk = self.create_risk(action=self.action, target=target, owner=self.user, title="Original", cause="Teste", probability=2, impact=3)
+        activity = risk.activity
+        url = f"/planos-de-acao/{self.action.pk}/riscos/{risk.pk}/"
+        self.assertNotContains(self.client.get(url), 'name="identity-activity"')
+        response = self.client.post(url, {
+            "operation": "update_identity", "identity-target": target.pk, "identity-title": "Atualizado",
+            "identity-cause": "Teste", "identity-occurrence_timing": Risk.OccurrenceTiming.ANY_TIME,
+        })
+        self.assertEqual(response.status_code, 302)
+        risk.refresh_from_db()
+        self.assertEqual((risk.title, risk.activity), ("Atualizado", activity))
 
     def test_risk_map_covers_identification_treatment_materialization_and_acceptance(self):
         self.client.login(username="copin", password="senha-segura")
@@ -3548,7 +3621,7 @@ class IndicatorDocumentReferenceTests(TestCase):
         IndicatorMeasurement.objects.create(indicator=strict, recorded_by=self.user,
             reference_period='[TESTE] 2026', baseline_value='0', baseline_date=date(2024, 12, 31),
             period_end=date(2026, 12, 31), measured_value='70')
-        self.assertEqual(_indicator_signal(strict, year='2026')['label'], 'Atenção')
+        self.assertEqual(_indicator_signal(strict, year='2026')['label'], 'Próximo da meta')
 
 
 class ResultsDependentFiltersTests(TestCase):

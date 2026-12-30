@@ -154,12 +154,15 @@ def scope_actions(queryset, user, for_view=False):
     return queryset.filter(pk__in=visible)
 
 
-def scope_by_unit(queryset, user, field, include_unassigned=False, for_view=False):
+def scope_by_unit(queryset, user, field, include_unassigned=False, for_view=False, plans=None):
     """Restringe `queryset` a registros cujo campo de setor (`field`) esteja no escopo do usuário.
 
     Com `include_unassigned`, registros sem setor (institucionais) continuam visíveis.
+    Indicadores ficam no plano ativo, salvo quando `plans` informa outros planos.
     """
-    if queryset.model._meta.model_name == "indicator" and hasattr(user, "_active_plan_id"):
+    if plans is not None:
+        queryset = queryset.filter(artifacts__plan__in=plans).distinct()
+    elif queryset.model._meta.model_name == "indicator" and hasattr(user, "_active_plan_id"):
         queryset = queryset.filter(artifacts__plan_id=user._active_plan_id).distinct()
     ids = user_unit_ids(user, for_view=for_view)
     if ids is None:

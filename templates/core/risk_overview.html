@@ -8,7 +8,10 @@
       <p class="eyebrow">Gestão preventiva</p>
       <h1>Riscos consolidados</h1>
     </div>
-    {% if has_creatable_actions %}<button class="button button-primary" type="button" data-open-risk-form>Cadastrar novo risco</button>{% endif %}
+    {% if can_add_risk %}
+      <div><button class="button button-primary" type="button" data-open-risk-form {% if not has_creatable_actions %}disabled{% endif %}>Cadastrar risco</button>
+      {% if not has_creatable_actions %}<p class="form-hint">Nenhuma ação disponível para cadastro.</p>{% endif %}</div>
+    {% endif %}
   </section>
 
   {% include "core/_risk_legend.html" %}
@@ -21,6 +24,12 @@
     </label>
     <label>Setor responsável
       <select name="unit"><option value="">Todas as unidades</option>{% for unit in units %}<option value="{{ unit.id }}" {% if selected_unit == unit.id|stringformat:"s" %}selected{% endif %}>{{ unit.acronym|default:unit.name }}</option>{% endfor %}</select>
+    </label>
+    <label class="filter-wide">Ação estratégica
+      <select name="action"><option value="">Todas as ações</option>{% for action in filter_actions %}<option value="{{ action.pk }}" {% if selected_action == action.pk|stringformat:"s" %}selected{% endif %}>{{ action.code }} · {{ action.title }}</option>{% endfor %}</select>
+    </label>
+    <label class="filter-wide">Meta
+      <select name="target"><option value="">Todas as metas</option>{% for target in filter_targets %}<option value="{{ target.pk }}" {% if selected_target == target.pk|stringformat:"s" %}selected{% endif %}>{{ target.code }} · {{ target.description }}</option>{% endfor %}</select>
     </label>
     <label>Situação
       <select name="status"><option value="">Todas as situações</option>{% for code,label in risk_status_choices %}<option value="{{ code }}" {% if selected_status == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
@@ -43,7 +52,7 @@
     {% if risks %}
       <div class="responsive-table"><table class="risk-map-table"><thead><tr><th>Risco</th><th>Ação / item afetado</th><th>Unidade</th><th class="col-center">P</th><th class="col-center">I</th><th class="col-center">Nível</th><th>Tratamento</th><th>Situação</th><th>Ações</th></tr></thead><tbody>
         {% for risk in risks %}<tr>
-          <td><a href="{% url 'risk_detail' risk.action.id risk.id %}"><strong>{{ risk.title }}</strong></a><span>{{ risk.cause|truncatechars:85 }}</span></td>
+          <td><a href="{% url 'risk_detail' risk.action.id risk.id %}"><strong>{{ risk.title }}</strong></a><span>{{ risk.target.code }} · {{ risk.cause|truncatechars:85 }}</span></td>
           <td class="risk-context-cell"><a href="{% url 'action_plan_detail' risk.action_id %}" title="Abrir plano de ação: {{ risk.action.code }}"><strong>{{ risk.action.code }}</strong></a><span>{% if risk.activity %}Atividade: {{ risk.activity.title }}{% else %}Ação estratégica{% endif %}</span></td>
           <td>{{ risk.action.coordinating_unit.acronym|default:risk.action.coordinating_unit.name }}</td>
           <td class="col-center">{{ risk.probability }}</td><td class="col-center">{{ risk.impact }}</td>
@@ -53,19 +62,18 @@
           <td><div class="row-actions"><a class="row-icon" href="{% url 'risk_detail' risk.action.id risk.id %}" title="Visualizar risco" aria-label="Visualizar risco">{% include "core/_record_icon.html" with icon="view" %}</a>{% if perms.core.change_risk %}<a class="row-icon" href="{% url 'risk_detail' risk.action.id risk.id %}?editar_identificacao=1#dados" title="Editar risco" aria-label="Editar risco">{% include "core/_record_icon.html" with icon="edit" %}</a>{% endif %}{% if perms.core.delete_risk %}<form method="post" action="{% url 'risk_detail' risk.action.id risk.id %}" data-confirm-submit="Excluir este risco e todos os registros vinculados a ele?">{% csrf_token %}<input type="hidden" name="operation" value="delete_risk"><button class="row-icon row-icon-danger" type="submit" title="Excluir risco" aria-label="Excluir risco">{% include "core/_record_icon.html" with icon="delete" %}</button></form>{% endif %}</div></td>
         </tr>{% endfor %}
       </tbody></table></div>
-    {% else %}<div class="empty-state large-empty"><strong>Nenhum risco encontrado.</strong><span>Altere os filtros ou cadastre o risco a partir da atividade ou do plano de ação.</span></div>{% endif %}
+    {% else %}<div class="empty-state large-empty"><strong>Nenhum risco encontrado.</strong><span>Altere os filtros para consultar outros riscos.</span></div>{% endif %}
   </section>
 
 
   {% if has_creatable_actions %}
-  <dialog closedby="none" class="panel activity-form-panel" aria-labelledby="risk-form-title" {% if create_form.errors or request.GET.new %}data-open-on-load{% endif %}>
+  <dialog closedby="none" class="panel activity-form-panel" aria-labelledby="risk-form-title" {% if create_form.errors %}data-open-on-load{% endif %}>
     <div class="dialog-heading"><div><p class="eyebrow">Gestão preventiva</p><h2 id="risk-form-title">Cadastrar risco</h2></div><button class="icon-button dialog-close" type="button" data-close-risk-form aria-label="Fechar">×</button></div>
-    <p class="form-hint">Registre o que pode dar errado, em qual AE e o quão grave seria. Informe quando pode ocorrer e a resposta inicial ao risco.</p>
-    {% include "core/_registered_risks.html" %}
+    <p class="form-hint">Selecione a meta afetada. Objetivo, ação e meta filtram uns aos outros: comece por qualquer um deles.</p>
     <form method="post" class="activity-form" id="risk-create-form">{% csrf_token %}
-      <input type="hidden" name="registered_risks" value="{{ registered_risk_ids }}">
-      {% include "core/_form_field.html" with field=create_form.action hint="Ação estratégica que será prejudicada se o risco ocorrer." %}
-      {% include "core/_form_field.html" with field=create_form.activity hint="Selecione a atividade afetada. Uma atividade pode ter vários riscos." %}
+      {% include "core/_form_field.html" with field=create_form.objective %}
+      {% include "core/_form_field.html" with field=create_form.action %}
+      {% include "core/_form_field.html" with field=create_form.target %}
       {% include "core/_form_field.html" with field=create_form.title hint="Evento incerto, em uma frase. Ex.: atraso no envio dos dados." %}
       {% include "core/_form_field.html" with field=create_form.cause hint="Por que ele pode acontecer." %}
       {% include "core/_form_field.html" with field=create_form.probability hint="1 = muito improvável · 5 = quase certo." %}
@@ -82,11 +90,10 @@
         {% include "core/_form_field.html" with field=create_form.preventive_measure %}
         {% include "core/_form_field.html" with field=create_form.contingency_measure %}
       </div>
-      <p class="form-hint">“Cadastrar outro risco” salva este cadastro, recolhe suas informações e abre o próximo abaixo.</p>
-      <div class="form-buttons"><button class="button button-primary" type="submit">{% if registered_risks %}Salvar e concluir{% else %}Cadastrar risco{% endif %}</button><button class="button button-secondary" type="submit" name="register_another" value="on">Cadastrar outro risco</button></div>
+      <div class="form-buttons"><button class="button button-primary" type="submit">Cadastrar risco</button></div>
     </form>
-    {{ activities_by_action|json_script:"risk-activities-data" }}
-    <script src="{% static 'js/pages/risk-overview.js' %}"></script>
+    {{ risk_catalog|json_script:"risk-target-catalog" }}
+    <script src="{% static 'js/pages/risk-overview.js' %}?v=20261230-1"></script>
   </dialog>
   {% endif %}
 {% endblock %}

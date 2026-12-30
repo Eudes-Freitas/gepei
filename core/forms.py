@@ -4,8 +4,10 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
+from .activity_weights import sector_weights
 from .models import (
     ActionPlan,
     Activity,
@@ -353,12 +355,27 @@ class ActivityForm(forms.ModelForm):
         widget=forms.RadioSelect(attrs={"data-financial-toggle": "true"}),
     )
 
+    measurement_date = forms.DateField(
+        required=False, label="Data da aferição",
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+        help_text="Informe a data para consultar a meta do período.",
+    )
+    measured_value = forms.CharField(
+        required=False, max_length=120, label="Valor da aferição do indicador",
+        help_text="Opcional. Se preenchido, registra uma nova aferição do indicador ligada a esta atividade.",
+    )
+
     class Meta:
         model = Activity
         fields = [
             "title",
             "description",
+            "indicator",
+            "related_indicators",
+            "measurement_date",
+            "measured_value",
             "executor",
+            "execution_unit",
             "weight",
             "start_date",
             "end_date",
@@ -392,23 +409,59 @@ class ActivityForm(forms.ModelForm):
         }
         widgets = {
             "description": forms.Textarea(attrs={"rows": 3}),
+            "related_indicators": forms.CheckboxSelectMultiple,
             "start_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
             "end_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
-            "weight": forms.NumberInput(attrs={"min": "0.01", "max": "100", "step": "0.01"}),
+            "weight": forms.NumberInput(attrs={"min": "1", "max": "100", "step": "1"}),
             "progress": forms.NumberInput(attrs={"min": "0", "max": "100", "step": "0.01"}),
             "planned_cost": forms.NumberInput(attrs={"min": "0", "step": "0.01"}),
             "disbursed_cost": forms.NumberInput(attrs={"min": "0", "step": "0.01"}),
         }
 
-    def __init__(self, *args, action_plan, **kwargs):
+    def __init__(self, *args, action_plan, indicators, measurable_ids=(), other_plans=(), **kwargs):
+        """Recebe os indicadores disponíveis; `indicators` é None sem permissão de consulta.
+
+        `other_plans` lista pares (plano, indicadores que a pessoa pode aferir nele).
+        """
         super().__init__(*args, **kwargs)
         self.action_plan = action_plan
+        self.measurable_ids = set(measurable_ids)
+        self.measurement_forms = []
+        action = action_plan.action
+        if indicators is None:
+            self.fields.pop("indicator")
+        else:
+            field = self.fields["indicator"]
+            field.queryset = Indicator.objects.filter(
+                Q(pk__in=indicators.values("pk")) | Q(pk=self.instance.indicator_id)
+            ).order_by("code", "name")
+            has_options = field.queryset.exists()
+            # Atividades antigas, ainda sem indicador, continuam editáveis.
+            field.required = has_options and (not self.instance.pk or bool(self.instance.indicator_id))
+            field.empty_label = "Selecione o indicador" if has_options else "Nenhum indicador vinculado a esta ação"
+        if indicators is None or not self.measurable_ids:
+            self.fields.pop("measurement_date")
+            self.fields.pop("measured_value")
+            other_plans = ()
+        if other_plans:
+            related = self.fields["related_indicators"]
+            related.queryset = Indicator.objects.filter(pk__in=[item.pk for _, items in other_plans for item in items])
+            related.choices = [(str(plan), [(item.pk, str(item)) for item in items]) for plan, items in other_plans]
+        else:
+            self.fields.pop("related_indicators")
+        unit_ids = set(action.participating_units.values_list("pk", flat=True))
+        unit_ids.add(action.coordinating_unit_id)
+        self.fields["execution_unit"].queryset = OrganizationalUnit.objects.filter(pk__in=unit_ids).order_by("name")
+        self.fields["execution_unit"].empty_label = None
+        self.initial["execution_unit"] = (
+            self.instance.execution_unit_id if self.instance.execution_unit_id in unit_ids else action.coordinating_unit_id
+        )
         self.fields["executor"].queryset = get_user_model().objects.filter(is_active=True).order_by("username")
         self.fields["financial_responsible_unit"].queryset = OrganizationalUnit.objects.order_by("name")
         self.fields["progress"].help_text = "Com 0%, a atividade permanece não iniciada. Um percentual acima de 0% inicia a execução; a evidência com anexo conclui a atividade em 100%."
         self.fields["start_date"].required = True
         self.fields["end_date"].required = True
-        self.fields["weight"].help_text = "Informe um peso entre 0,01% e 100%. Se o total passar de 100%, os pesos das atividades existentes serão reduzidos proporcionalmente."
+        self.fields["weight"].help_text = "Informe um peso inteiro, dentro da cota do setor responsável. Os 100% da ação são divididos igualmente entre os setores vinculados."
         has_financial_resource = self.instance.pk and any(
             [
                 self.instance.planned_cost,
@@ -423,23 +476,65 @@ class ActivityForm(forms.ModelForm):
             self.fields.pop("progress", None)
             self.fields.pop("status", None)
 
+    def _clean_measurement(self, cleaned_data):
+        value = (cleaned_data.get("measured_value") or "").strip()
+        indicator = cleaned_data.get("indicator")
+        when = cleaned_data.get("measurement_date")
+        if not value:
+            return
+        if "indicator" in self.errors or "measurement_date" in self.errors:
+            return
+        if not indicator:
+            self.add_error("indicator", "Selecione o indicador que foi aferido.")
+            return
+        if not when:
+            self.add_error("measurement_date", "Informe a data da aferição.")
+            return
+        if indicator.pk not in self.measurable_ids:
+            self.add_error("measured_value", "Você não pode registrar aferições deste indicador, que pertence a outro setor.")
+            return
+        # Reaproveita as regras do cadastro de aferições; quem registra é definido na view.
+        forms_by_indicator = []
+        for item in [indicator, *(cleaned_data.get("related_indicators") or [])]:
+            form = IndicatorMeasurementForm({"measured_value": value, "measurement_date": when.isoformat(),
+                                             "description": cleaned_data.get("title", "")}, indicator=item)
+            form.fields["measured_by"].required = False
+            if form.is_valid():
+                forms_by_indicator.append((item, form))
+                continue
+            for error in form.errors.get("measured_value", []):
+                self.add_error("measured_value", error if item == indicator else f"{item.code or item.name}: {error}")
+        if not self.errors:
+            self.measurement_forms = forms_by_indicator
+
+    def _save_m2m(self):
+        # Vínculos com planos que a pessoa não acessa não aparecem no formulário e devem ser mantidos.
+        hidden = []
+        if "related_indicators" in self.fields:
+            hidden = list(self.instance.related_indicators.exclude(pk__in=self.fields["related_indicators"].queryset))
+        super()._save_m2m()
+        self.instance.related_indicators.add(*hidden)
+
+    def clean_execution_unit(self):
+        return self.cleaned_data["execution_unit"] or self.action_plan.action.coordinating_unit
+
     def clean_weight(self):
         weight = self.cleaned_data["weight"]
-        if weight < Decimal("0.01") or weight > Decimal("100"):
-            raise forms.ValidationError("Informe um peso entre 0,01% e 100%.")
-        current_total = sum(
-            (
-                activity.weight
-                for activity in self.action_plan.activities.exclude(pk=self.instance.pk)
-            ),
-            Decimal("0"),
-        )
-        if self.instance.pk and current_total + weight > Decimal("100"):
-            remaining = (Decimal("100") - current_total).quantize(Decimal("0.01"))
-            remaining_text = f"{remaining:f}".rstrip("0").rstrip(".").replace(".", ",") or "0"
-            raise forms.ValidationError(
-                f"O peso excede 100%. Restam {remaining_text}% para distribuir nesta ação."
-            )
+        unit = self.cleaned_data.get("execution_unit")
+        if unit is None:  # o erro já aparece no campo do setor
+            return weight
+        sector = sector_weights(
+            self.action_plan.action, self.action_plan.activities.exclude(pk=self.instance.pk)
+        )[unit.pk]
+        quota, remaining = sector["quota"], max(0, sector["remaining"])
+        if weight > quota:
+            raise forms.ValidationError(f"A cota deste setor é de {quota}% da ação. Informe um peso de até {quota}%.")
+        if self.instance.pk:
+            changed = {"weight", "execution_unit"} & set(self.changed_data)
+            if changed and weight > remaining:
+                raise forms.ValidationError(f"O peso excede a cota de {quota}% do setor. Restam {remaining}% para distribuir.")
+        elif weight + len(sector["activities"]) > quota:
+            raise forms.ValidationError("Reserve ao menos 1% para cada atividade já cadastrada neste setor.")
         return weight
 
     def clean(self):
@@ -448,6 +543,8 @@ class ActivityForm(forms.ModelForm):
         end_date = cleaned_data.get("end_date")
         if start_date and end_date and start_date > end_date:
             self.add_error("end_date", "A data de conclusão não pode ser anterior à data de início.")
+
+        self._clean_measurement(cleaned_data)
 
         progress = cleaned_data.get("progress")
         status = cleaned_data.get("status")
@@ -687,8 +784,21 @@ def validate_treatment_measures(form, cleaned_data, decision):
     return cleaned_data
 
 
-class ActivityRiskForm(forms.ModelForm):
-    register_another = forms.BooleanField(required=False, label="Cadastrar outro risco após salvar")
+class TargetRiskForm(forms.ModelForm):
+    target = forms.ModelChoiceField(queryset=StrategicTarget.objects.none(), label="Meta afetada")
+
+    def __init__(self, *args, target_action=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if target_action:
+            self.set_target_plans([target_action.artifact.plan_id])
+
+    def set_target_plans(self, plan_ids):
+        field = self.fields["target"]
+        field.queryset = StrategicTarget.objects.filter(artifact__plan_id__in=plan_ids).order_by("code")
+        field.label_from_instance = lambda target: f"{target.code} · {target.description}"
+
+
+class ActivityRiskForm(TargetRiskForm):
     treatment_responsible = forms.ModelChoiceField(queryset=get_user_model().objects.filter(is_active=True), label="Responsável pelo tratamento")
     treatment = forms.ChoiceField(
         choices=(("", "---------"), ("Evitar", "Evitar"), ("Mitigar", "Mitigar"), ("Transferir", "Transferir"), ("Aceitar", "Aceitar")),
@@ -699,6 +809,7 @@ class ActivityRiskForm(forms.ModelForm):
     class Meta:
         model = Risk
         fields = [
+            "target",
             "title",
             "cause",
             "treatment_responsible",
@@ -767,9 +878,8 @@ class InitialActivityRiskForm(ActivityRiskForm):
         fields = [field for field in ActivityRiskForm.Meta.fields if field != "status"]
 
 
-class RiskIdentificationForm(forms.ModelForm):
+class RiskIdentificationForm(TargetRiskForm):
     treatment_responsible = forms.ModelChoiceField(queryset=get_user_model().objects.filter(is_active=True), label="Responsável pelo tratamento")
-    register_another = forms.BooleanField(required=False, label="Cadastrar outro risco após salvar")
     treatment_decision = forms.ChoiceField(
         choices=(("", "Selecione a resposta"), *RiskTreatment.Decision.choices),
         required=True,
@@ -779,7 +889,7 @@ class RiskIdentificationForm(forms.ModelForm):
     class Meta:
         model = Risk
         fields = [
-            "activity",
+            "target",
             "title",
             "cause",
             "treatment_responsible",
@@ -794,7 +904,6 @@ class RiskIdentificationForm(forms.ModelForm):
             "contingency_measure",
         ]
         labels = {
-            "activity": "Atividade afetada",
             "title": "Risco identificado",
             "cause": "Causa",
             "treatment_responsible": "Responsável pelo tratamento",
@@ -820,11 +929,11 @@ class RiskIdentificationForm(forms.ModelForm):
         }
 
     def __init__(self, *args, action_plan, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["activity"].required = True
+        super().__init__(*args, target_action=action_plan.action, **kwargs)
+        catalog = risk_target_catalog(StrategicAction.objects.filter(pk=action_plan.action_id))
+        self.fields["target"].queryset = StrategicTarget.objects.filter(pk__in=catalog["targets"])
         self.fields["occurrence_timing"].choices = [("", "Selecione quando pode ocorrer"), *Risk.OccurrenceTiming.choices]
         self.initial.setdefault("occurrence_timing", "")
-        self.fields["activity"].queryset = action_plan.activities.order_by("position", "title")
         self.fields["treatment_responsible"].queryset = get_user_model().objects.filter(is_active=True).order_by("username")
 
     def clean_probability(self):
@@ -851,8 +960,7 @@ class ActivityPlanningRiskForm(RiskIdentificationForm):
         fields = [field for field in RiskIdentificationForm.Meta.fields if field != "activity"]
 
     def __init__(self, *args, **kwargs):
-        forms.ModelForm.__init__(self, *args, **kwargs)
-        self.fields.pop("register_another", None)
+        TargetRiskForm.__init__(self, *args, **kwargs)
         self.fields["occurrence_timing"].choices = [("", "Selecione quando pode ocorrer"), *Risk.OccurrenceTiming.choices]
         self.initial.setdefault("occurrence_timing", "")
         self.fields["treatment_responsible"].queryset = get_user_model().objects.filter(is_active=True).order_by("username")
@@ -869,33 +977,72 @@ ActivityPlanningRiskFormSet = forms.formset_factory(
 )
 
 
-class RiskCreateForm(RiskIdentificationForm):
-    """Cadastro de risco a partir da visão consolidada: a ação estratégica (AE) é escolhida no próprio formulário."""
+def risk_target_catalog(actions):
+    """Relaciona as metas às ações autorizadas e aos objetivos da hierarquia do plano."""
+    artifacts = PlanArtifact.objects.filter(plan_id__in=actions.values("artifact__plan_id")).in_bulk()
+    def ancestry(pk):
+        ids = []
+        while pk in artifacts and pk not in ids:
+            ids.append(pk)
+            pk = artifacts[pk].parent_id
+        return ids
 
-    action = forms.ModelChoiceField(
-        queryset=StrategicAction.objects.none(),
-        label="Ação estratégica (AE) tratada",
-        empty_label="Selecione a AE",
-    )
-    field_order = ["action", "activity", "title", "cause", "treatment_responsible", "probability", "impact"]
+    branches = {}
+    action_objectives = {}
+    for action in actions.prefetch_related("related_objectives"):
+        branch = set(ancestry(action.artifact_id))
+        for objective in action.related_objectives.all():
+            branch.update(ancestry(objective.pk))
+        branches[action.pk] = branch
+        action_objectives[action.pk] = sorted(pk for pk in branch if artifacts[pk].artifact_type in ("OBJETIVO", "ACAO"))
+
+    targets = {}
+    for target in StrategicTarget.objects.filter(artifact_id__in=artifacts):
+        compatible = [pk for pk, branch in branches.items()
+                      if (pk == target.action_id if target.action_id else target.artifact_id in branch)]
+        if compatible:
+            objectives = [pk for pk in ancestry(target.artifact_id) if artifacts[pk].artifact_type in ("OBJETIVO", "ACAO")]
+            if not objectives:
+                objectives = sorted({obj for pk in compatible for obj in action_objectives[pk]})
+            targets[target.pk] = {"actions": compatible, "objectives": objectives}
+    return {"actions": action_objectives, "targets": targets}
+
+
+class RiskCreateForm(RiskIdentificationForm):
+    objective = forms.ModelChoiceField(queryset=PlanArtifact.objects.none(), required=False,
+                                       label="Objetivo (opcional)", empty_label="Todos os objetivos")
+    action = forms.ModelChoiceField(queryset=StrategicAction.objects.none(), required=False,
+                                    label="Ação estratégica (opcional)", empty_label="Todas as ações")
+    field_order = ["objective", "action", "target", "title", "cause", "treatment_responsible", "probability", "impact"]
 
     def __init__(self, *args, actions, **kwargs):
-        forms.ModelForm.__init__(self, *args, **kwargs)
+        TargetRiskForm.__init__(self, *args, **kwargs)
+        self.catalog = risk_target_catalog(actions)
         self.fields["action"].queryset = actions
-        self.fields["action"].label_from_instance = lambda action: f"{action.code} · {action.title}"
-        self.fields["activity"].required = True
+        objective_ids = {pk for ids in self.catalog["actions"].values() for pk in ids}
+        self.fields["objective"].queryset = PlanArtifact.objects.filter(pk__in=objective_ids).order_by("code")
+        self.fields["target"].queryset = StrategicTarget.objects.filter(pk__in=self.catalog["targets"]).order_by("code")
+        self.fields["target"].label_from_instance = lambda target: f"{target.code} · {target.description}"
         self.fields["occurrence_timing"].choices = [("", "Selecione quando pode ocorrer"), *Risk.OccurrenceTiming.choices]
         self.initial.setdefault("occurrence_timing", "")
-        self.fields["activity"].queryset = Activity.objects.filter(action_plan__action__in=actions).order_by("position", "title")
         self.fields["treatment_responsible"].queryset = get_user_model().objects.filter(is_active=True).order_by("username")
 
     def clean(self):
-        cleaned_data = super().clean()
-        action = cleaned_data.get("action")
-        activity = cleaned_data.get("activity")
-        if action and activity and activity.action_plan.action_id != action.id:
-            self.add_error("activity", "A atividade escolhida não pertence à AE selecionada.")
-        return cleaned_data
+        data = super().clean()
+        target, action, objective = (data.get(key) for key in ("target", "action", "objective"))
+        if not target:
+            return data
+        entry = self.catalog["targets"][target.pk]
+        candidates = entry["actions"]
+        if objective:
+            candidates = [pk for pk in candidates if objective.pk in self.catalog["actions"][pk]]
+            if objective.pk not in entry["objectives"]:
+                candidates = []
+        if not candidates or (action and action.pk not in candidates):
+            self.add_error("target", "Selecione uma meta compatível com os filtros.")
+        else:
+            self.context_action = action or self.fields["action"].queryset.get(pk=candidates[0])
+        return data
 
 
 class RiskTimingForm(forms.ModelForm):
@@ -924,21 +1071,21 @@ class RiskTimingForm(forms.ModelForm):
         return validate_risk_timing(self, super().clean())
 
 
-class RiskIdentityForm(forms.ModelForm):
+class RiskIdentityForm(TargetRiskForm):
     class Meta:
         model = Risk
-        fields = ["title", "cause", "activity", "occurrence_timing"]
+        fields = ["target", "title", "cause", "occurrence_timing"]
         labels = {
             "title": "Risco identificado",
             "cause": "Causa",
-            "activity": "Atividade afetada",
             "occurrence_timing": "Momento em que pode ocorrer",
         }
         widgets = {"cause": forms.Textarea(attrs={"rows": 3})}
 
-    def __init__(self, *args, action_plan=None, **kwargs):
+    def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["activity"].queryset = action_plan.activities.all() if action_plan is not None else Activity.objects.none()
+        if self.instance.action_id:
+            self.set_target_plans([self.instance.action.artifact.plan_id])
 
 
 class RiskAssessmentForm(forms.ModelForm):
@@ -1320,8 +1467,7 @@ class UnforeseenActivityRiskForm(ActivityRiskForm):
         fields = [field for field in ActivityRiskForm.Meta.fields if field not in ("status", "preventive_measure", "occurrence_timing", "exposure_start_date", "exposure_end_date", "trigger_description")]
 
     def __init__(self, *args, **kwargs):
-        forms.ModelForm.__init__(self, *args, **kwargs)
-        self.fields.pop("register_another", None)
+        TargetRiskForm.__init__(self, *args, **kwargs)
         self.fields["treatment_responsible"].label = "Responsável pela providência"
         self.fields["treatment_responsible"].queryset = get_user_model().objects.filter(is_active=True).order_by("username")
         self.order_fields(["title", "cause", "occurred_on", "probability", "impact", "actual_impact", "treatment", "treatment_responsible", "actions_taken", "contingency_measure"])

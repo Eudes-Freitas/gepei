@@ -80,7 +80,6 @@
 .registered-risk[open] > summary::before { content:"▾"; }
 .registered-risk > summary strong { flex:1; overflow-wrap:anywhere; }
 .registered-risk > .record-card { border:0; border-top:1px solid #cfe5d8; border-radius:0; }
-.next-risk-title { margin:1.2rem 0 .8rem; scroll-margin-top:1rem; }
 
 .follow-up-editable-card { grid-template-columns:minmax(0,1fr) auto; column-gap:1rem; align-items:start; }
 .follow-up-editable-card > .record-content { display:grid; gap:.4rem; min-width:0; overflow-wrap:anywhere; }

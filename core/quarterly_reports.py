@@ -125,7 +125,7 @@ def _snapshot(plan, unit, year, quarter):
         "indicators": indicator_rows,
         "actions": [{"id": a.pk, "code": a.code, "title": a.title, "objective": action_objective_codes.get(a.pk, ""), "status": a.get_status_display(), "progress": str(a.progress), "due_date": a.due_date.isoformat() if a.due_date else ""} for a in actions],
         "activities": [{"id": a.pk, "action_id": a.action_plan.action_id, "action": a.action_plan.action.code, "title": a.title, "status": a.get_status_display(), "progress": str(a.progress), "executor": a.executor.get_full_name() or a.executor.username, "completion_date": a.end_date.isoformat() if a.progress == 100 or a.status == StrategicAction.Status.COMPLETED else "", "evidence": ", ".join(e.title for e in a.evidences.all())} for a in activities],
-        "risks": [{"id": r.pk, "activity_id": r.activity_id, "title": r.title, "action": r.action.code, "status": r.get_status_display(), "level": r.level, "cause": r.cause, "control": r.preventive_measure} for r in risks],
+        "risks": [{"id": r.pk, "target_id": r.target_id, "activity_id": r.activity_id, "title": r.title, "action": r.action.code, "status": r.get_status_display(), "level": r.level, "cause": r.cause, "control": r.preventive_measure} for r in risks],
         "risk_non_occurrences": [{"id": item.pk, "activity": item.activity.title, "risk": item.risk.title if item.risk else "Todos os riscos", "recorded_at": item.recorded_at.isoformat(), "recorded_on": timezone.localtime(item.recorded_at).strftime("%d/%m/%Y")} for item in risk_non_occurrences],
         "blockers": [{"id": b.pk, "description": b.description, "status": b.get_status_display()} for b in blockers],
         "evidences": [{"id": e.pk, "activity_id": e.activity_id, "title": e.title, "activity": e.activity.title, "reference": e.reference, "url": e.url, "file": e.attachment.name} for e in evidences],
@@ -267,11 +267,12 @@ def _report_display_data(snapshot, report=None):
             item.setdefault("completion_date", live.end_date.isoformat() if live.progress == 100 or live.status == StrategicAction.Status.COMPLETED else "")
             item.setdefault("evidence", ", ".join(e.title for e in live.evidences.all()))
         risk_ids = [item.get("id") for item in data.get("risks", []) if item.get("id")]
-        live_risks = {item.pk: item for item in Risk.objects.filter(pk__in=risk_ids).only("pk", "activity_id")}
+        live_risks = {item.pk: item for item in Risk.objects.filter(pk__in=risk_ids).only("pk", "activity_id", "target_id")}
         for item in data.get("risks", []):
             live = live_risks.get(item.get("id"))
             if live:
                 item.setdefault("activity_id", live.activity_id)
+                item.setdefault("target_id", live.target_id)
     if report and data.get("targets"):
         target_ids = [item.get("id") for item in data["targets"] if item.get("id")]
         live_targets = {item.pk: item for item in StrategicTarget.objects.filter(pk__in=target_ids).select_related("action")}
@@ -334,8 +335,8 @@ def _report_display_data(snapshot, report=None):
             activity["objective_title"] = action["objective_title"]
             action["activities"].append(activity)
     for indicator in data["indicators"]:
-        action_codes = {target.get("action_code") for target in indicator.get("targets", []) if target.get("action_code")}
-        indicator["risks"] = [risk for risk in data.get("risks", []) if risk.get("action") in action_codes and risk.get("status") == "Materializado"]
+        target_ids = set(indicator.get("target_ids", []))
+        indicator["risks"] = [risk for risk in data.get("risks", []) if risk.get("target_id") in target_ids]
     from .views import _decimal_from_measurement
     linked_target_ids = set()
     for indicator_index, item in enumerate(data["indicators"]):

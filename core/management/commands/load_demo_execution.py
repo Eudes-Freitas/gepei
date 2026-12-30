@@ -6,6 +6,7 @@ from datetime import date
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
+from core.activity_weights import distribute_weights
 from core.models import (
     ActionPlan,
     Activity,
@@ -232,9 +233,10 @@ class Command(BaseCommand):
         plan, _ = ActionPlan.objects.get_or_create(action=action, defaults={"manager": user})
         activity, _ = Activity.objects.get_or_create(
             action_plan=plan, title=title,
-            defaults={"executor": user, "weight": 0, "end_date": action.due_date or date(2026, 12, 31),
+            defaults={"executor": user, "weight": 1, "end_date": action.due_date or date(2026, 12, 31),
                       "description": "Atividade fictícia para demonstração do acompanhamento de riscos."},
         )
+        self.balance_demo_plan(plan)
         return activity
 
     def add_activities(self, action_code, user, rows):
@@ -260,7 +262,18 @@ class Command(BaseCommand):
                     "funding_source": funding_source,
                 },
             )
-        activities = list(action_plan.activities.all())
+        activities = self.balance_demo_plan(action_plan)
         action.progress = sum((item.weight * item.progress / 100 for item in activities), Decimal("0"))
         action.status = StrategicAction.Status.IN_PROGRESS
         action.save(update_fields=["progress", "status"])
+
+    def balance_demo_plan(self, plan):
+        activities = list(plan.activities.order_by("position", "pk"))
+        weights = [activity.weight for activity in activities]
+        if sum(weights) > 100:
+            for activity, weight in zip(activities, distribute_weights(weights, 100)):
+                activity.weight = weight
+            Activity.objects.bulk_update(activities, ["weight"])
+            plan.action.progress = sum(activity.weight * activity.progress / 100 for activity in activities)
+            plan.action.save(update_fields=["progress"])
+        return activities

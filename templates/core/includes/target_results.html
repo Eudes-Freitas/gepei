@@ -34,7 +34,11 @@
         <tbody>
           {% for row in target_rows %}{% with target=row.target %}
             <tr id="meta-{{ target.id }}">
-              <td class="indicator-name-cell"><a class="cell-link" href="{% url 'target_overview' %}?plan={{ target.artifact.plan_id }}&amp;objective={{ target.artifact_id }}&amp;target={{ target.id }}"><strong>{{ target.code|default:"Meta" }}</strong><span>{{ target.description }}</span></a></td>
+              <td class="indicator-name-cell"><a class="cell-link" href="{% url 'target_overview' %}?plan={{ target.artifact.plan_id }}&amp;objective={{ target.artifact_id }}&amp;target={{ target.id }}"><strong>{{ target.code|default:"Meta" }}</strong><span>{{ target.description }}</span></a>
+                {% if row.risks %}<details><summary>Riscos vinculados ({{ row.risks|length }})</summary><ul>
+                  {% for risk in row.risks %}<li><a href="{% url 'risk_detail' risk.action_id risk.id %}">{{ risk.title }}</a></li>{% endfor %}
+                </ul></details>{% endif %}
+              </td>
               <td>{{ target.target_value|default:"A definir" }}{% if target.unit_of_measure %} <small>{{ target.unit_of_measure }}</small>{% endif %}<small>{{ target.reference_period|default:"" }}</small></td>
               <td><span class="signal signal-{% if row.code == 'none' %}gray{% else %}{{ row.code }}{% endif %}"><i></i>{{ row.label }}</span>{% if row.achievement != None %}<small>{{ row.achievement|floatformat:"-1" }}% da meta do período</small>{% endif %}</td>
               <td class="target-execution-cell">{% if row.progress != None %}<strong>{{ row.progress|floatformat:"-1" }}%</strong><span class="table-progress" aria-hidden="true"><i style="width:{% if row.progress > 100 %}100{% elif row.progress < 0 %}0{% else %}{{ row.progress|stringformat:".1f" }}{% endif %}%"></i></span><small>até a meta final</small>{% else %}<span class="muted-text">Sem progresso calculado</span>{% endif %}{% if row.last_measurement %}<small>Última aferição: {{ row.last_measurement.reference_period }}</small>{% endif %}<small>{{ row.measured_count }} de {{ row.indicators|length }} indicador{{ row.indicators|length|pluralize:"es" }} aferido{{ row.indicators|length|pluralize:"s" }}</small></td>

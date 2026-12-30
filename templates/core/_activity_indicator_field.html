@@ -1,0 +1,20 @@
+<div class="form-field">
+  {{ field.label_tag }}
+  <div class="indicator-picker">
+    {{ field }}
+    {% if form.related_indicators %}<button class="icon-button" type="button" data-open-related-indicators title="Relacionar a outro indicador" aria-label="Relacionar a outro indicador" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16M16 4l4 4-4 4M20 16H4M8 12l-4 4 4 4"/></svg></button>{% endif %}
+  </div>
+  {% if field.errors %}<small class="field-error">{{ field.errors|striptags }}</small>{% endif %}
+  {% if form.related_indicators %}
+    <small class="form-hint" data-related-summary aria-live="polite" hidden></small>
+    {% if form.related_indicators.errors %}<small class="field-error">{{ form.related_indicators.errors|striptags }}</small>{% endif %}
+    <dialog class="panel related-indicators-dialog" data-related-indicators aria-labelledby="related-indicators-title">
+      <div class="dialog-heading"><h2 id="related-indicators-title">Relacionar a outro indicador</h2><button class="icon-button dialog-close" type="button" data-close-related-indicators aria-label="Fechar">×</button></div>
+      <p class="form-hint">Marque os indicadores de outros planos que também devem receber a aferição informada nesta atividade.</p>
+      <input type="search" data-related-search placeholder="Buscar por código ou nome" aria-label="Buscar indicador">
+      <div class="related-indicators-list">{{ form.related_indicators }}</div>
+      <p class="form-hint" data-related-empty hidden>Nenhum indicador encontrado.</p>
+      <div class="form-buttons"><button class="button button-primary" type="button" data-close-related-indicators>Concluir</button></div>
+    </dialog>
+  {% endif %}
+</div>

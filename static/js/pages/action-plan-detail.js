@@ -31,39 +31,46 @@
   update();
   var weight = form.querySelector('[name="weight"]');
   var preview = form.querySelector('#weight-preview');
-  var allocated = Number(form.dataset.allocatedWeight.replace(',', '.'));
+  var unit = form.querySelector('[name="execution_unit"]');
+  var quotas = JSON.parse(document.getElementById('sector-quotas').textContent);
 
   function updateWeight() {
     var value = Number(weight.value.replace(',', '.'));
-    if (!weight.value || !Number.isFinite(value)) {
-      preview.textContent = 'Peso já distribuído: ' + allocated.toLocaleString('pt-BR') + '%.';
-      weight.setCustomValidity('');
-      return;
-    }
-    if (value > 100) {
-      preview.textContent = 'O peso de uma atividade não pode ultrapassar 100%.';
-      weight.setCustomValidity('Informe um peso de até 100%.');
-      return;
-    }
+    var sector = quotas[unit.value];
+    weight.max = sector.quota;
     weight.setCustomValidity('');
-    var total = allocated + value;
-    preview.textContent = total > 100 ? 'Total previsto: 100%. Os pesos das atividades existentes serão redistribuídos.' : 'Total previsto após cadastro: ' + total.toLocaleString('pt-BR') + '%.';
+    var status = 'Cota do setor: ' + sector.quota + '%. Já distribuído: ' + sector.allocated + '%.';
+    if (!weight.value || !Number.isFinite(value)) {
+      preview.textContent = status;
+      return;
+    }
+    if (!Number.isInteger(value) || value < 1 || value > sector.quota) {
+      preview.textContent = 'Informe um peso inteiro entre 1% e ' + sector.quota + '%, que é a cota do setor.';
+      weight.setCustomValidity(preview.textContent);
+      return;
+    }
+    var total = sector.allocated + value;
+    preview.textContent = status + (total > sector.quota ? ' Os pesos das outras atividades deste setor serão redistribuídos.' : ' Total previsto no setor após o cadastro: ' + total + '%.');
   }
   weight.addEventListener('input', updateWeight);
+  unit.addEventListener('change', updateWeight);
   updateWeight();
   var confirmDialog = dialog.querySelector('[data-weight-confirm]');
   var confirmInput = form.querySelector('[name="confirm_rebalance"]');
-  weight.addEventListener('input', function() {
-    confirmInput.value = '';
+  [weight, unit].forEach(function(field) {
+    field.addEventListener('input', function() {
+      confirmInput.value = '';
+    });
   });
   form.addEventListener('submit', function(event) {
     var value = Number(weight.value.replace(',', '.'));
-    var total = allocated + value;
-    if (confirmInput.value === '1' || !Number.isFinite(value) || total <= 100) {
+    var sector = quotas[unit.value];
+    var total = sector.allocated + value;
+    if (confirmInput.value === '1' || !Number.isFinite(value) || total <= sector.quota) {
       return;
     }
     event.preventDefault();
-    confirmDialog.querySelector('[data-weight-confirm-text]').textContent = 'Já estão distribuídos ' + allocated.toLocaleString('pt-BR') + '%. Com esta atividade (' + value.toLocaleString('pt-BR') + '%), o total seria ' + total.toLocaleString('pt-BR') + '%.';
+    confirmDialog.querySelector('[data-weight-confirm-text]').textContent = 'A cota do setor é de ' + sector.quota + '% e já estão distribuídos ' + sector.allocated + '%. Com esta atividade (' + value + '%), o total do setor seria ' + total + '%.';
     confirmDialog.showModal();
   });
   confirmDialog.querySelector('[data-weight-redistribute]').addEventListener('click', function() {

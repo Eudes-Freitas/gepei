@@ -23,6 +23,7 @@
         <summary><span>Detalhes</span></summary>
         <div class="risk-section-body"><div class="risk-timing-inline"><strong>Momento em que pode ocorrer:</strong> {{ risk.occurrence_timing_summary|default:"Não informado" }}{% if risk.trigger_description %} · {{ risk.trigger_description }}{% endif %}</div>
           <div class="risk-readonly-fields">
+            <div class="form-field"><label>Meta afetada</label><div class="readonly-risk-field">{{ risk.target.code }} · {{ risk.target.description }}</div></div>
             <div class="form-field"><label>Risco identificado</label><div class="readonly-risk-field">{{ risk.title }}</div></div>
             <div class="form-field"><label>Causa</label><div class="readonly-risk-field readonly-risk-text">{{ risk.cause }}</div></div>
             <div class="form-field"><label>Atividade afetada</label><div class="readonly-risk-field">{% if risk.activity %}{{ risk.activity.title }}{% else %}Toda a ação estratégica{% endif %}</div></div>

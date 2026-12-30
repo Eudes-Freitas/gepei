@@ -9,14 +9,5 @@
   });
   if (dialog.hasAttribute('data-open-on-load')) {
     dialog.showModal();
-    var next = dialog.querySelector('[data-next-risk]');
-    if (next) {
-      next.scrollIntoView({
-        block: 'start'
-      });
-      next.focus({
-        preventScroll: true
-      });
-    }
   }
 }());

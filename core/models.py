@@ -3,6 +3,7 @@ from datetime import date
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -180,10 +181,22 @@ class Activity(models.Model):
 
     action_plan = models.ForeignKey(ActionPlan, on_delete=models.CASCADE, related_name="activities")
     executor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="assigned_activities")
+    execution_unit = models.ForeignKey(
+        OrganizationalUnit, null=True, blank=True, on_delete=models.PROTECT, related_name="execution_activities",
+        verbose_name="Setor responsável pela atividade",
+    )
+    indicator = models.ForeignKey(
+        "Indicator", null=True, blank=True, on_delete=models.SET_NULL, related_name="associated_activities",
+        verbose_name="Indicador associado",
+    )
+    related_indicators = models.ManyToManyField(
+        "Indicator", blank=True, related_name="related_activities",
+        verbose_name="Indicadores relacionados de outros planos",
+    )
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
     position = models.PositiveIntegerField(default=0)
-    weight = models.DecimalField(max_digits=5, decimal_places=2)
+    weight = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(100)])
     progress = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     blocker_checked = models.BooleanField(default=False)
     risk_checked = models.BooleanField(default=False)
@@ -207,6 +220,7 @@ class Activity(models.Model):
 
     class Meta:
         ordering = ["position", "start_date", "end_date", "id"]
+        constraints = [models.CheckConstraint(condition=models.Q(weight__range=(1, 100)), name="activity_weight_range")]
 
     def save(self, *args, **kwargs):
         if self.pk and self.blockers.filter(status__in=["ABERTO", "EM_TRATAMENTO"]).exists():

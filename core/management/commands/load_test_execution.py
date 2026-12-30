@@ -93,7 +93,10 @@ class Command(BaseCommand):
             self.track(manifest, 'plans', action_plan, created)
             existing_weight = action_plan.activities.exclude(title__startswith=batch).aggregate(total=Sum('weight'))['total'] or Decimal('0')
             available = max(Decimal('0'), Decimal('100') - existing_weight)
-            weight = (available / 4).quantize(Decimal('.01'), rounding='ROUND_DOWN')
+            if available < 4 and not manifest.get('varied_activities'):
+                self.stdout.write(f'{action.code}: sem peso disponível para quatro atividades de teste.')
+                continue
+            weight = max(1, int(available) // 4)
             activities = []
             for number, (label, progress, status) in enumerate([
                 ('Entrega concluída', 100, 'CONCLUIDA'), ('Entrega em execução', 50, 'EM_ANDAMENTO'),

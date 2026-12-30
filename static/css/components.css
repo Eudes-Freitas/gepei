@@ -46,6 +46,17 @@ h2 { font-size:1.05rem; margin:0; }
 .clear-filter { font-size:.88rem; margin-bottom:.72rem; }
 .dashboard-filters label { max-width:100%; }
 .dashboard-filters select { max-width:100%; }
+.indicator-picker { align-items:center; display:flex; gap:.5rem; }
+.indicator-picker select { flex:1; min-width:0; }
+.indicator-picker .icon-button { flex:none; }
+.related-indicators-dialog { max-height:85vh; overflow:auto; width:min(640px,calc(100% - 2rem)); }
+.related-indicators-dialog::backdrop { background:rgba(7,38,79,.35); }
+.related-indicators-dialog input[type="search"] { width:100%; }
+.related-indicators-list { margin:.75rem 0; max-height:45vh; overflow:auto; }
+.related-indicators-list label { display:block; font-weight:700; padding:.3rem 0; }
+.related-indicators-list label:has(input) { align-items:flex-start; cursor:pointer; display:flex; font-weight:400; gap:.5rem; }
+.related-indicators-list label[hidden] { display:none; }
+.related-indicators-list input[type="checkbox"] { flex:none; margin-top:.2rem; min-height:0; width:auto; }
 .dashboard-filters .filter-wide { flex:1 1 280px; min-width:0; }
 .dashboard-filters .filter-wide select { text-overflow:ellipsis; width:100%; }
 .dashboard-filters label.filter-active { color:#7650a2; }
@@ -642,6 +653,7 @@ td .financial-summary,td .financial-summary > div { justify-items:center; justif
 .metrics { grid-template-columns:1fr; }
 .dashboard-filters { align-items:stretch; flex-direction:column; }
 .dashboard-filters label { min-width:0; }
+.dashboard-filters .filter-wide { flex:none; }
 .dashboard-filters .button { width:100%; }
 .clear-filter { margin:0; text-align:center; }
 nav { flex-wrap:wrap; gap:.75rem; }

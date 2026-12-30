@@ -1,0 +1,5 @@
+<div class="planning-note" data-activity-period-target>
+  <strong>Meta do período <span data-period-label></span></strong>
+  <output aria-live="polite" data-period-value data-url-template="{% url 'indicator_detail' 0 %}">Selecione o indicador e a data</output>
+  {% if last_measurement %}<span>Última aferição desta atividade: {{ last_measurement.indicator.code }} · {{ last_measurement.measured_value }} em {{ last_measurement.measurement_date|date:"d/m/Y" }}</span>{% endif %}
+</div>
