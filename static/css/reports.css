@@ -173,7 +173,7 @@
 .unified-result-section.indicator-status-red { background:#fff0f0; border-color:#c0392b; }
 .unified-result-section.indicator-status-yellow { background:#fff9e6; border-color:#d69e2e; }
 .unified-result-section.indicator-status-orange { background:#fff4e5; border-color:#dd6b20; }
-.unified-result-section.indicator-status-gray { background:#f7f8fa; border-color:#9aa3ad; }
+.unified-result-section.indicator-status-gray { background:#fff; border-color:#9aa3ad; }
 .activity-risk-submenu { margin-top:.55rem; }
 .activity-risk-submenu summary { cursor:pointer; color:#8b2635; font-size:.8rem; font-weight:600; }
 .activity-risk-list { margin:.45rem 0 0; padding:.55rem .7rem; border-left:3px solid #c33; background:#fff5f5; font-size:.8rem; }
@@ -218,7 +218,7 @@ html[data-theme="dark"] .table-progress[style*="--progress-color"] {
 
 .evidence-link { margin-left:.5rem; vertical-align:middle; flex-shrink:0; }
 
-.indicator-reference { border:1px solid var(--border); border-radius:.5rem; padding:.8rem; margin:1rem 0; background:#f7fafc; }
+.indicator-reference { border:1px solid var(--border); border-radius:.5rem; padding:.8rem; margin:1rem 0; background:#fff; }
 .indicator-reference table { font-size:inherit; }
 .indicator-reference summary { cursor:pointer; font-weight:700; color:var(--blue-700); }
 
@@ -550,7 +550,7 @@ span#report-objectives,span#report-targets,span#report-indicators,span#report-ac
   }
 }
 
-.indicator-facts { background:#f7fafc; border:1px solid var(--border); border-radius:.5rem; padding:1rem; }
+.indicator-facts { background:#fff; border:1px solid var(--border); border-radius:.5rem; padding:1rem; }
 
 [id^="indicador-"],.inline-target-facts { scroll-margin-top:1rem; }
 .results-page-map { background:#eaf3ff; border:1px solid #c9ddf3; border-radius:.6rem; margin:.9rem 0 1.15rem; padding:.9rem 1rem; font-size:.88rem; }
@@ -579,7 +579,7 @@ span#report-objectives,span#report-targets,span#report-indicators,span#report-ac
 @media (max-width:640px) { .dashboard-filters.results-filters { grid-template-columns:minmax(0,1fr); }
 .results-filter-actions { flex-direction:column; align-items:stretch; } }
 
-.activity-related-results { margin:1rem 0; background:#f7fafc; }
+.activity-related-results { margin:1rem 0; background:#fff; }
 .activity-related-results > summary { cursor:pointer; font-weight:700; color:var(--blue-950); }
 .activity-related-result { border-top:1px solid var(--border); padding:.75rem 0; }
 .activity-related-result > a,.activity-related-result > small { display:block; }

@@ -45,7 +45,7 @@
   grid-template-columns: repeat(auto-fit,minmax(170px,1fr));
   gap: 1rem;
   padding: 1rem 1.2rem;
-  background: #f7f9fb;
+  background: #fff;
   border-bottom: 1px solid #e3eaf1;
 }
 .risk-summary-line span { display:block; font-size:.7rem; text-transform:uppercase; letter-spacing:.05em; color:#6b7c8f; font-weight:700; }
@@ -71,7 +71,7 @@
 .risk-section > summary::before, .risk-locked-toggle::before { content:"▸"; font-size:.8rem; transition:transform .15s; }
 .risk-section[open] > summary::before, .risk-locked-toggle[aria-expanded="true"]::before { transform:rotate(90deg); }
 .risk-locked-toggle .risk-lock { margin-left:auto; }
-.risk-section-locked { background:#fafbfc; }
+.risk-section-locked { background:#fff; }
 .risk-section-body { padding:0 1.2rem 1.2rem; display:grid; gap:.7rem; }
 .risk-lock-notice {
   margin: 0 1.2rem 1rem;

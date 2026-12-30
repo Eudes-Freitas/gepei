@@ -40,6 +40,7 @@ urlpatterns = [
     path("planos-de-acao/<int:action_id>/riscos/<int:risk_id>/", views.risk_detail, name="risk_detail"),
     path("planos-de-acao/<int:action_id>/atividades/<int:activity_id>/editar/", views.activity_edit, name="activity_edit"),
     path("planos-de-acao/<int:action_id>/atividades/<int:activity_id>/evidencias/<int:evidence_id>/arquivo/", views.evidence_file, name="evidence_file"),
+    path("planos-de-acao/<int:action_id>/atividades/<int:activity_id>/impedimentos/<int:blocker_id>/arquivo/", views.blocker_evidence_file, name="blocker_evidence_file"),
     path("planos-de-acao/<int:action_id>/atividades/<int:activity_id>/acompanhar/", views.activity_follow_up, name="activity_follow_up"),
     path("planos-de-acao/<int:action_id>/atividades/<int:activity_id>/excluir/", views.activity_delete, name="activity_delete"),
     path("planos-de-acao/<int:action_id>/atividades/<int:activity_id>/mover/<str:direction>/", views.activity_move, name="activity_move"),
